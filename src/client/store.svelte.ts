@@ -5,7 +5,7 @@ export const stripKey = (callsign: string, airport: string) => `${callsign}|${ai
 
 export interface WinState {
   id: string;
-  kind: "strips" | "info";
+  kind: "strips" | "info" | "timer";
   title: string;
   airport?: string;
   bay?: Bay;
@@ -89,16 +89,17 @@ class Store {
       return;
     }
     const n = this.windows.length;
+    const title = kind === "info" ? "Info" : kind === "timer" ? "Timer" : `${airport} ${BAY_LABEL[bay!]}`;
     this.windows.push({
       id,
       kind,
-      title: kind === "info" ? "Info" : `${airport} ${BAY_LABEL[bay!]}`,
+      title,
       airport,
       bay,
       x: 20 + (n % 8) * 28,
       y: 70 + (n % 8) * 28,
-      w: kind === "info" ? 320 : 420,
-      h: kind === "info" ? 360 : 300,
+      w: kind === "strips" ? 420 : 320,
+      h: kind === "info" ? 360 : kind === "timer" ? 132 : 300,
       minimized: false,
       z: ++this.zTop,
     });

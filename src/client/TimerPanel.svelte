@@ -101,9 +101,6 @@
     display: grid;
     gap: 8px;
     padding: 8px;
-    background: var(--interface-primary);
-    border: 1px solid var(--ui-border);
-    border-radius: 4px;
     font-size: 11px;
     pointer-events: auto;
   }

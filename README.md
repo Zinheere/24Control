@@ -36,11 +36,12 @@ Open http://localhost:5173 (dev) or http://localhost:3000 (prod).
 
 ## Scope controls
 
+On open, the centered setup screen lets you choose an airport and station before starting, or continue as an observer.
 Drag to pan, wheel to zoom, click a target to select. Double-click a strip to centre on its aircraft.
 Strip bays and the Info window are floating windows (drag, resize, minimise); layouts persist in localStorage.
 Double-left-click an aircraft tag on the scope to reset its dragged position.
 Strip bays show one flight per table row with callsign, aircraft, status, dep/arr, runway, SID/STAR, cleared/cruise FL, route, ASSR, and IFR-cleared columns. Runway, SID/STAR, cleared FL, ASSR, and IFR-cleared values sync between controllers.
-The timer under Online stations supports 15-, 30-, and 60-second presets, custom durations in seconds, pause/resume, and reset.
+The floating timer opens below Online stations when you start and can be reopened from the toolbar. It supports 15-, 30-, and 60-second presets, custom durations in seconds, pause/resume, and reset.
 
 ## Aircraft callsigns
 

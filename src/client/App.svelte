@@ -14,12 +14,14 @@
   let host: HTMLDivElement;
   let airportSel = $state("");
   let stationSel = $state("");
+  let setupOpen = $state(true);
   let settingsOpen = $state(false);
   let updateAvailable = $state(false);
   let scopeTextSize = $state(13);
   let vectorDurationSeconds = $state(30);
   let historyDurationSeconds = $state(30);
   let activeScope: Scope | undefined;
+  let onlineStationsElement: HTMLElement;
 
   async function checkForUpdate() {
     try {
@@ -72,10 +74,10 @@
   }
 
   function selectStation(key: string) {
+    const row = stationOptions.find((option) => option.key === key);
+    if (!row) return false;
     stationSel = key;
     store.clearWindows();
-    const row = stationOptions.find((option) => option.key === key);
-    if (!row) return;
     const gap = 12;
     const left = 12;
     const top = 64;
@@ -87,6 +89,33 @@
       win.x = left + (index % columns) * (win.w + gap);
       win.y = top + Math.floor(index / columns) * (win.h + gap);
     }
+    store.persist();
+    return true;
+  }
+
+  function startAtStation() {
+    if (selectStation(stationSel)) {
+      setupOpen = false;
+      openTimer();
+    }
+  }
+
+  function startAsObserver() {
+    stationSel = "";
+    store.clearWindows();
+    setupOpen = false;
+    openTimer();
+  }
+
+  function openTimer() {
+    const alreadyOpen = store.windows.some((win) => win.kind === "timer");
+    store.openWindow("timer");
+    if (alreadyOpen) return;
+    const timer = store.windows.find((win) => win.kind === "timer");
+    if (!timer) return;
+    const stations = onlineStationsElement.getBoundingClientRect();
+    timer.x = Math.max(8, stations.right - timer.w);
+    timer.y = Math.max(8, Math.min(window.innerHeight - timer.h - 8, stations.bottom + 8));
     store.persist();
   }
 
@@ -140,24 +169,52 @@
       <button class:on={store.server === "main"} onclick={() => selectServer("main")}>Main</button>
       <button class:on={store.server === "event"} onclick={() => selectServer("event")}>Event</button>
     </div>
-    <select bind:value={airportSel}>
-      {#each store.airports as a}
-        <option value={a.icao}>{a.icao}</option>
-      {/each}
-    </select>
-    <select value={stationSel} onchange={(event) => selectStation(event.currentTarget.value)} aria-label="Station">
-      <option value="">Station</option>
-      {#each stationOptions as row (row.key)}
-        <option value={row.key}>{row.station.airport} {row.station.position} · {row.frequency}</option>
-      {/each}
-    </select>
     {#each bays as [bay, label]}
       <button disabled={!icao} onclick={() => store.openWindow("strips", icao, bay)}>{label}</button>
     {/each}
     <button onclick={() => store.openWindow("info")}>Info</button>
+    <button onclick={openTimer}>Timer</button>
+    <button onclick={() => (setupOpen = true)}>Setup</button>
     <button aria-expanded={settingsOpen} aria-controls="scope-settings" onclick={() => (settingsOpen = !settingsOpen)}>Settings</button>
     <span class="count">{store.acft.length} ac</span>
   </div>
+
+  {#if setupOpen}
+    <div class="setup-backdrop">
+      <div class="setup-card" role="dialog" aria-modal="true" aria-labelledby="setup-title" tabindex="-1">
+        <h2 id="setup-title">Start 24Control</h2>
+        <p>Choose an airport and station, or continue as an observer.</p>
+        <label for="setup-airport">Airport</label>
+        <select
+          id="setup-airport"
+          value={icao}
+          onchange={(event) => {
+            airportSel = event.currentTarget.value;
+            stationSel = "";
+          }}
+        >
+          {#each store.airports as a}
+            <option value={a.icao}>{a.icao} — {a.name}</option>
+          {:else}
+            <option value="" disabled>Loading airports…</option>
+          {/each}
+        </select>
+        <label for="setup-station">Station</label>
+        <select id="setup-station" bind:value={stationSel}>
+          <option value="">Select a station</option>
+          {#each stationOptions as row (row.key)}
+            <option value={row.key}>{row.station.position} · {row.frequency}</option>
+          {:else}
+            <option value="" disabled>{store.connected ? "No stations at this airport" : "Loading stations…"}</option>
+          {/each}
+        </select>
+        <div class="setup-actions">
+          <button class="start-button" disabled={!stationOptions.some((row) => row.key === stationSel)} onclick={startAtStation}>Start</button>
+          <button onclick={startAsObserver}>Observer</button>
+        </div>
+      </div>
+    </div>
+  {/if}
 
   {#if settingsOpen}
     <div class="settings" id="scope-settings" role="dialog" aria-label="Scope settings">
@@ -226,7 +283,7 @@
     {:else if store.stale}
       <div class="banner warn">Aircraft data is stale.</div>
     {/if}
-    <section class="stations" aria-label="Online stations">
+    <section class="stations" aria-label="Online stations" bind:this={onlineStationsElement}>
       <b>Online stations ({onlineStations.length})</b>
       <div class="stations-scroll">
         <table>
@@ -248,15 +305,16 @@
         </table>
       </div>
     </section>
-    <TimerPanel />
   </div>
 
   {#each store.windows as w (w.id)}
     <Window win={w}>
       {#if w.kind === "strips"}
         <StripBay win={w} />
-      {:else}
+      {:else if w.kind === "info"}
         <InfoPanel />
+      {:else}
+        <TimerPanel />
       {/if}
     </Window>
   {/each}
@@ -313,6 +371,52 @@
     border-radius: 4px;
     pointer-events: auto;
     z-index: 100000;
+  }
+  .setup-backdrop {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: #000a;
+    pointer-events: auto;
+    z-index: 100001;
+  }
+  .setup-card {
+    display: grid;
+    gap: 8px;
+    width: min(360px, calc(100vw - 64px));
+    padding: 20px;
+    background: var(--interface-primary);
+    border: 1px solid var(--ui-border);
+    border-radius: 6px;
+    box-shadow: 0 8px 32px #000b;
+  }
+  .setup-card h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .setup-card p {
+    margin: 0 0 8px;
+    color: var(--text-secondary);
+  }
+  .setup-card select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+  }
+  .setup-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .setup-actions button {
+    flex: 1;
+    padding: 6px 8px;
+  }
+  .setup-actions .start-button {
+    background: #34321d;
+    border-color: var(--departure-tag);
   }
   .settings label {
     display: flex;

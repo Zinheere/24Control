@@ -75,8 +75,15 @@
     <button onclick={toggleMin} title="Minimize">{win.minimized ? "▢" : "–"}</button>
     <button onclick={() => store.closeWindow(win.id)} title="Close">×</button>
   </div>
-  {#if !win.minimized}
-    <div class="body">{@render children()}</div>
+  {#if !win.minimized || win.kind === "timer"}
+    <div
+      class="body"
+      class:minimized={win.minimized}
+      aria-hidden={win.minimized}
+      inert={win.minimized}
+    >{@render children()}</div>
+  {/if}
+  {#if !win.minimized && win.kind !== "timer"}
     <div class="grip" onpointerdown={startResize} role="presentation"></div>
   {/if}
 </div>
@@ -118,6 +125,9 @@
     flex: 1;
     overflow: auto;
     min-height: 0;
+  }
+  .body.minimized {
+    display: none;
   }
   .grip {
     position: absolute;
