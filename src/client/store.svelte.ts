@@ -96,7 +96,7 @@ class Store {
       : kind === "timer"
         ? "Timer"
         : merged
-          ? `Top-down ${BAY_LABEL[bay!]}`
+          ? `${this.airports.find((a) => a.icao === airport)?.name ?? airport} ${BAY_LABEL[bay!]}`
           : `${airport} ${BAY_LABEL[bay!]}`;
     this.windows.push({
       id,
