@@ -13,6 +13,7 @@ const SCOPE_FONT = "24ControlScope";
 const DEFAULT_SCOPE_TEXT_SIZE = 13;
 const MIN_SCOPE_TEXT_SIZE = 8;
 const MAX_SCOPE_TEXT_SIZE = 24;
+const WAYPOINT_ALPHA = 0.5;
 const FIX_TEXT_REFERENCE_ZOOM = 0.02;
 const MIN_FIX_TEXT_ZOOM_SCALE = 0.6;
 const DEFAULT_VECTOR_DURATION_SECONDS = 30;
@@ -265,7 +266,9 @@ export class Scope {
       const sprite = new Sprite(this.diamondTex);
       sprite.anchor.set(0.5);
       sprite.tint = COLOR.fix;
+      sprite.alpha = WAYPOINT_ALPHA;
       const text = this.createText(f.id, COLOR.fix, this.currentFixTextScale());
+      text.alpha = WAYPOINT_ALPHA;
       this.fixLayer.addChild(sprite, text);
       this.fixItems.push({ x: f.x, y: f.y, type: f.type, sprite, text });
     }
