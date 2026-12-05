@@ -1,7 +1,18 @@
 :root {
   color-scheme: dark;
-  font-family: Consolas, "Courier New", monospace;
+  font-family: "JetBrains Mono", Consolas, "Courier New", monospace;
   font-size: 13px;
+  --radar-background: #192229;
+  --radar-primary: #a6a6a6;
+  --radar-secondary: #ffdd00;
+  --departure-tag: #ffec1f;
+  --arrival-tag: #49d0fd;
+  --island-fill: #1c1c1c;
+  --interface-primary: #000000;
+  --interface-secondary: #171717;
+  --text-primary: #eeeeee;
+  --text-secondary: #c2c2c2;
+  --ui-border: #414141;
 }
 html,
 body,
@@ -9,8 +20,8 @@ body,
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #0b1118;
-  color: #d7e3ea;
+  background: var(--radar-background);
+  color: var(--text-primary);
 }
 canvas {
   display: block;
@@ -21,8 +32,8 @@ select,
 input {
   font: inherit;
   color: inherit;
-  background: #1c2b36;
-  border: 1px solid #34505f;
+  background: var(--interface-secondary);
+  border: 1px solid var(--ui-border);
   border-radius: 3px;
   padding: 2px 8px;
 }
@@ -30,12 +41,12 @@ button {
   cursor: pointer;
 }
 button:hover:not(:disabled) {
-  background: #25394a;
+  background: #242424;
 }
 button:disabled {
   opacity: 0.4;
   cursor: default;
 }
 .dim {
-  color: #7f95a1;
+  color: var(--text-secondary);
 }

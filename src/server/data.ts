@@ -1,7 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as v from "valibot";
-import { Airport, FixFile } from "../shared/schemas.ts";
+import { AirportDirectory, FixFile } from "../shared/schemas.ts";
 import type { MapData } from "../shared/protocol.ts";
 
 function readJson(file: string): unknown {
@@ -12,24 +12,21 @@ function readJson(file: string): unknown {
   }
 }
 
-/** Loads and validates data/airports/*.json and data/fixes.json. Throws with the file name on bad data. */
+/** Loads and validates data/airports.json and data/fixes.json. Throws with the file name on bad data. */
 export function loadMapData(dataDir: string): MapData {
-  const airports = readdirSync(join(dataDir, "airports"))
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => {
-      const file = join(dataDir, "airports", f);
-      const r = v.safeParse(Airport, readJson(file));
-      if (!r.success) {
-        const issue = r.issues[0];
-        throw new Error(`${file}: ${issue.message} at ${issue.path?.map((p) => p.key).join(".") ?? "(root)"}`);
-      }
-      return r.output;
-    });
+  const airportFile = join(dataDir, "airports.json");
+  const ar = v.safeParse(AirportDirectory, readJson(airportFile));
+  if (!ar.success) {
+    const issue = ar.issues[0];
+    throw new Error(`${airportFile}: ${issue.message} at ${issue.path?.map((p) => p.key).join(".") ?? "(root)"}`);
+  }
+  const airports = Object.entries(ar.output.airports).map(([icao, airport]) => ({ icao, ...airport }));
+
   const fixFile = join(dataDir, "fixes.json");
   const fr = v.safeParse(FixFile, readJson(fixFile));
   if (!fr.success) {
     const issue = fr.issues[0];
     throw new Error(`${fixFile}: ${issue.message} at ${issue.path?.map((p) => p.key).join(".") ?? "(root)"}`);
   }
-  return { airports, fixes: fr.output };
+  return { bounds: ar.output.bounds, airports, fixes: fr.output };
 }

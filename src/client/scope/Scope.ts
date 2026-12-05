@@ -1,7 +1,8 @@
 import { Application, BitmapText, Container, Graphics, Sprite, Texture } from "pixi.js";
 import type { AircraftItem, Airport, Fix } from "../../shared/schemas.ts";
-import { GAME_KT_TO_STUDS_S, STUDS_PER_NM, gameKtToKt, lerpHeading } from "../../shared/units.ts";
+import { GAME_KT_TO_STUDS_S, gameKtToKt, lerpHeading } from "../../shared/units.ts";
 import { bus, store } from "../store.svelte.ts";
+import type { AirportBounds } from "../../shared/schemas.ts";
 
 /** Render this far in the past so we always have two snapshots to interpolate between. */
 const RENDER_DELAY_MS = 1000;
@@ -11,16 +12,13 @@ const MIN_ZOOM = 0.002; // px per stud
 const MAX_ZOOM = 2;
 
 const COLOR = {
-  bg: 0x0b1118,
-  ring: 0x1d3a4a,
-  runway: 0xb8c4cc,
-  taxiway: 0x4a5c68,
-  apron: 0x16232c,
-  fix: 0x6fa3b5,
-  trail: 0x2a6070,
-  target: 0x63e6be,
-  ground: 0x6f8f86,
-  selected: 0xffd43b,
+  bg: 0x192229,
+  runway: 0xa6a6a6,
+  fix: 0xffdd00,
+  trail: 0x49d0fd,
+  target: 0x49d0fd,
+  ground: 0xa6a6a6,
+  selected: 0xffec1f,
   emergency: 0xff4d4d,
 };
 
@@ -52,7 +50,7 @@ interface FixItem {
   text: BitmapText;
 }
 
-const LABEL_STYLE = { fontFamily: "Consolas, 'Courier New', monospace", fontSize: 11, fill: 0xffffff } as const;
+const LABEL_STYLE = { fontFamily: '"JetBrains Mono", Consolas, "Courier New", monospace', fontSize: 11, fill: 0xeeeeee } as const;
 
 function mkText(text: string, tint: number): BitmapText {
   const t = new BitmapText({ text, style: LABEL_STYLE });
@@ -64,15 +62,13 @@ export class Scope {
   private app: Application;
   private host: HTMLElement;
 
-  // Layers, bottom to top. `world` and `trailWorld` share the pan/zoom transform; the rest are screen space.
-  private world = new Container();
+  // Layers, bottom to top. `trailWorld` uses the pan/zoom transform; the rest are screen space.
   private fixLayer = new Container();
   private trailWorld = new Container();
   private aircraftLayer = new Container();
   private labelLayer = new Container();
   private toolLayer = new Container();
 
-  private mapG = new Graphics();
   private trailG = new Graphics();
   private leaderG = new Graphics();
 
@@ -81,13 +77,11 @@ export class Scope {
 
   private tracks = new Map<string, Track>();
   private fixItems: FixItem[] = [];
-  private airports: Airport[] = [];
 
   // View: screen = world * zoom + offset
   private zoom = 0.05;
   private ox = 0;
   private oy = 0;
-  private mapDirty = true;
   private trailsDirty = false;
   private viewInitialised = false;
 
@@ -102,11 +96,9 @@ export class Scope {
     const diamond = new Graphics().poly([0, -4, 4, 0, 0, 4, -4, 0]).stroke({ width: 1, color: 0xffffff });
     this.diamondTex = app.renderer.generateTexture(diamond);
 
-    this.world.addChild(this.mapG);
     this.trailWorld.addChild(this.trailG);
     this.labelLayer.addChild(this.leaderG);
     app.stage.addChild(
-      this.world,
       this.fixLayer,
       this.trailWorld,
       this.aircraftLayer,
@@ -139,8 +131,7 @@ export class Scope {
 
   // ---------------------------------------------------------------- data in
 
-  setMap(airports: Airport[], fixes: Fix[]) {
-    this.airports = airports;
+  setMap(airports: Airport[], fixes: Fix[], bounds: AirportBounds) {
     for (const f of this.fixItems) {
       f.sprite?.destroy();
       f.text.destroy();
@@ -155,15 +146,19 @@ export class Scope {
       this.fixItems.push({ x: f.x, y: f.y, type: f.type, sprite, text });
     }
     for (const a of airports) {
+      const sprite = new Sprite(this.diamondTex);
+      sprite.anchor.set(0.5);
+      sprite.tint = COLOR.runway;
       const text = mkText(a.icao, COLOR.runway);
-      this.fixLayer.addChild(text);
-      this.fixItems.push({ x: a.origin.x, y: a.origin.y, type: "apt", sprite: null, text });
+      this.fixLayer.addChild(sprite, text);
+      this.fixItems.push({ x: a.x, y: a.y, type: "apt", sprite, text });
     }
-    this.mapDirty = true;
-    const first = airports[0];
-    if (first && !this.viewInitialised) {
+    if (airports.length && !this.viewInitialised) {
       this.viewInitialised = true;
-      this.centerOn(first.origin.x, first.origin.y, 0.05);
+      const spanX = Math.max(1, bounds.xMax - bounds.xMin);
+      const spanY = Math.max(1, bounds.yMax - bounds.yMin);
+      const zoom = Math.min(this.app.screen.width / spanX, this.app.screen.height / spanY) * 0.9;
+      this.centerOn((bounds.xMin + bounds.xMax) / 2, (bounds.yMin + bounds.yMax) / 2, zoom);
     }
   }
 
@@ -237,7 +232,6 @@ export class Scope {
     const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
     if (nz !== this.zoom) {
       this.zoom = nz;
-      this.mapDirty = true; // constant-pixel strokes need a redraw
     }
   }
 
@@ -319,15 +313,9 @@ export class Scope {
     const W = this.app.screen.width;
     const H = this.app.screen.height;
 
-    this.world.position.set(this.ox, this.oy);
-    this.world.scale.set(z);
     this.trailWorld.position.set(this.ox, this.oy);
     this.trailWorld.scale.set(z);
 
-    if (this.mapDirty) {
-      this.drawMap();
-      this.mapDirty = false;
-    }
     if (this.trailsDirty) {
       this.drawTrails();
       this.trailsDirty = false;
@@ -412,39 +400,6 @@ export class Scope {
   }
 
   // ---------------------------------------------------------------- drawing
-
-  private drawMap() {
-    const g = this.mapG;
-    const z = this.zoom;
-    g.clear();
-
-    for (const a of this.airports) {
-      // Range rings: hairlines that stay 1px at any zoom.
-      for (const nm of [5, 10, 20, 40]) {
-        g.circle(a.origin.x, a.origin.y, nm * STUDS_PER_NM);
-      }
-      g.stroke({ width: 1, color: COLOR.ring, pixelLine: true });
-
-      for (const ap of a.aprons) {
-        const flat = ap.polygon.flat();
-        if (flat.length >= 6) g.poly(flat).fill({ color: COLOR.apron });
-      }
-
-      // Taxiways: constant ~2px on screen, so divide by zoom.
-      for (const tw of a.taxiways) {
-        if (tw.path.length < 2) continue;
-        g.moveTo(tw.path[0][0], tw.path[0][1]);
-        for (let i = 1; i < tw.path.length; i++) g.lineTo(tw.path[i][0], tw.path[i][1]);
-      }
-      g.stroke({ width: 2 / z, color: COLOR.taxiway });
-
-      // Runways: true width in studs, but never thinner than 3px.
-      for (const rw of a.runways) {
-        g.moveTo(rw.a[0], rw.a[1]).lineTo(rw.b[0], rw.b[1]);
-        g.stroke({ width: Math.max(rw.widthStuds, 3 / z), color: COLOR.runway });
-      }
-    }
-  }
 
   private drawTrails() {
     const g = this.trailG;

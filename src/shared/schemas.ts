@@ -66,23 +66,31 @@ export const Strip = v.object({
 export type Strip = v.InferOutput<typeof Strip>;
 
 // ---------- Static map data (data/*.json) ----------
-const Pt = v.tuple([v.number(), v.number()]);
-
-export const Airport = v.object({
-  icao: v.string(),
+export const AirportEntry = v.object({
   name: v.string(),
-  origin: v.object({ x: v.number(), y: v.number() }),
-  elevationFt: v.optional(v.number(), 0),
-  // All coordinates are absolute stud coordinates (-y = north).
-  runways: v.optional(
-    v.array(v.object({ id: v.string(), a: Pt, b: Pt, widthStuds: v.number(), heading: v.number() })),
-    [],
-  ),
-  taxiways: v.optional(v.array(v.object({ name: v.string(), path: v.array(Pt) })), []),
-  aprons: v.optional(v.array(v.object({ polygon: v.array(Pt) })), []),
-  frequencies: v.optional(v.record(v.string(), v.string()), {}),
+  iata: v.string(),
+  x: v.number(),
+  y: v.number(),
+  runways: v.array(v.string()),
+  stations: v.record(v.string(), v.string()),
+  ctrControllers: v.optional(v.array(v.string()), []),
+  topDowns: v.optional(v.array(v.string()), []),
 });
-export type Airport = v.InferOutput<typeof Airport>;
+export type Airport = v.InferOutput<typeof AirportEntry> & { icao: string };
+
+export const AirportBounds = v.object({
+  xMin: v.number(),
+  xMax: v.number(),
+  yMin: v.number(),
+  yMax: v.number(),
+});
+export type AirportBounds = v.InferOutput<typeof AirportBounds>;
+
+export const AirportDirectory = v.object({
+  _help: v.optional(v.string()),
+  bounds: AirportBounds,
+  airports: v.record(v.string(), AirportEntry),
+});
 
 export const Fix = v.object({
   id: v.string(),
@@ -92,5 +100,5 @@ export const Fix = v.object({
 });
 export type Fix = v.InferOutput<typeof Fix>;
 
-export const AirportFile = Airport;
+export const AirportFile = AirportDirectory;
 export const FixFile = v.array(Fix);

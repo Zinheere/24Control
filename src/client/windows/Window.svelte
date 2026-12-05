@@ -87,8 +87,8 @@
     pointer-events: auto;
     display: flex;
     flex-direction: column;
-    background: #111a22ee;
-    border: 1px solid #2b3f4d;
+    background: var(--interface-primary);
+    border: 1px solid var(--ui-border);
     border-radius: 4px;
     box-shadow: 0 6px 20px #0008;
     overflow: hidden;
@@ -98,7 +98,7 @@
     align-items: center;
     gap: 4px;
     padding: 4px 6px;
-    background: #1a2833;
+    background: var(--interface-secondary);
     cursor: grab;
     user-select: none;
     touch-action: none;
@@ -127,6 +127,6 @@
     height: 14px;
     cursor: nwse-resize;
     touch-action: none;
-    background: linear-gradient(135deg, transparent 50%, #4a6677 50%);
+    background: linear-gradient(135deg, transparent 50%, var(--ui-border) 50%);
   }
 </style>

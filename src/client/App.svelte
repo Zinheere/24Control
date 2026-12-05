@@ -32,7 +32,7 @@
         const map = (await res.json()) as MapData;
         store.airports = map.airports;
         store.fixes = map.fixes;
-        scope.setMap(map.airports, map.fixes);
+        scope.setMap(map.airports, map.fixes, map.bounds);
       } catch (e) {
         console.error("Failed to load map data", e);
       }
@@ -105,24 +105,24 @@
     align-items: center;
     gap: 6px;
     padding: 4px 8px;
-    background: #111a22ee;
-    border: 1px solid #2b3f4d;
+    background: var(--interface-primary);
+    border: 1px solid var(--ui-border);
     border-radius: 4px;
     pointer-events: auto;
     z-index: 100000;
   }
   .brand {
     margin-right: 4px;
-    color: #63e6be;
+    color: var(--text-primary);
   }
   .seg {
     display: flex;
   }
   .seg button.on {
-    background: #2b5a6b;
+    background: var(--ui-border);
   }
   .count {
-    color: #7fa6b8;
+    color: var(--text-secondary);
     font-size: 12px;
   }
   .banner {

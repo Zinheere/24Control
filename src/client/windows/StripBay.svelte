@@ -21,7 +21,7 @@
       let bay: Bay | null = null;
       if (p.departing === icao) bay = "dep";
       else if (p.arriving === icao) bay = "arr";
-      else if (ac && airport && distanceNM(ac.position, airport.origin) <= ENROUTE_RANGE_NM) bay = "enr";
+      else if (ac && airport && distanceNM(ac.position, { x: airport.x, y: airport.y }) <= ENROUTE_RANGE_NM) bay = "enr";
       if (bay !== win.bay) continue;
       const st = store.strips[stripKey(p.realcallsign, icao)];
       out.push({ rec, p, ac, st, order: st?.position ?? Number.MAX_SAFE_INTEGER });
@@ -114,23 +114,23 @@
     padding: 6px;
   }
   .strip {
-    border: 1px solid #2b3f4d;
-    background: #16222b;
-    border-left: 4px solid #3b6b7d;
+    border: 1px solid var(--ui-border);
+    background: var(--interface-secondary);
+    border-left: 4px solid var(--arrival-tag);
     padding: 4px 6px;
     cursor: pointer;
     font-size: 12px;
   }
   .strip.selected {
-    border-left-color: #ffd43b;
-    background: #223039;
+    border-left-color: var(--departure-tag);
+    background: #242424;
   }
   .strip.emergency {
     border-left-color: #ff4d4d;
     background: #3a1c1c;
   }
   .strip.over {
-    border-top: 2px solid #63e6be;
+    border-top: 2px solid var(--arrival-tag);
   }
   .l1,
   .l2 {

@@ -37,7 +37,7 @@
         <div>{plan.departing}→{plan.arriving} · {plan.flightrules} · FL{plan.flightlevel}</div>
         <div class="dim">{plan.route}</div>
         {#each store.airports.filter((a) => a.icao === plan.arriving) as dest}
-          <div>To {dest.icao}: {distanceNM(ac.position, dest.origin).toFixed(1)} NM</div>
+          <div>To {dest.icao}: {distanceNM(ac.position, { x: dest.x, y: dest.y }).toFixed(1)} NM</div>
         {/each}
       {:else}
         <div class="dim">No flight plan</div>
@@ -81,7 +81,7 @@
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #7fa6b8;
+    color: var(--text-secondary);
   }
   .bad {
     color: #ff6b6b;

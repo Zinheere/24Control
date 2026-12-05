@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import type { AircraftItem, Airport, ATIS, Bay, FlightPlan, Fix, Position, Strip } from "./schemas.ts";
+import type { AircraftItem, Airport, AirportBounds, ATIS, Bay, FlightPlan, Fix, Position, Strip } from "./schemas.ts";
 import { Bay as BayS, Strip as StripS } from "./schemas.ts";
 
 export type Server = "main" | "event";
@@ -32,6 +32,7 @@ export type ServerMsg =
   | { t: "PONG" };
 
 export interface MapData {
+  bounds: AirportBounds;
   airports: Airport[];
   fixes: Fix[];
 }
