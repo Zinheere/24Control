@@ -1,6 +1,8 @@
 import type { Aircraft, AircraftItem, ATIS, Position } from "../shared/schemas.ts";
 import type { Server } from "../shared/protocol.ts";
 
+const AIRCRAFT_STALE_AFTER_MS = 30_000;
+
 /** In-memory cache of live upstream data. */
 export class Cache {
   readonly acft: Record<Server, Map<string, Aircraft>> = { main: new Map(), event: new Map() };
@@ -22,8 +24,8 @@ export class Cache {
     return out;
   }
 
-  /** No aircraft data for a while while the socket claims to be up. */
+  /** Mark stale only after aircraft data has arrived and then stopped refreshing. */
   isStale(server: Server, now = Date.now()): boolean {
-    return this.upstream === "up" && now - this.lastAt[server] > 5000;
+    return this.upstream === "up" && this.lastAt[server] > 0 && now - this.lastAt[server] > AIRCRAFT_STALE_AFTER_MS;
   }
 }

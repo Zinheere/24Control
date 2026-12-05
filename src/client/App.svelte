@@ -39,10 +39,13 @@
   );
 
   function stationRow(station: Position) {
+    const airport =
+      store.airports.find((entry) => entry.icao === station.airport) ??
+      store.airports.find((entry) => entry.ctrControllers.includes(station.airport));
     return {
       station,
       key: `${station.airport}:${station.position}`,
-      frequency: store.airports.find((airport) => airport.icao === station.airport)?.stations[station.position] ?? "—",
+      frequency: airport?.stations[station.position] ?? "—",
     };
   }
 
