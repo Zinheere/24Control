@@ -45,6 +45,7 @@ interface TrailPoint {
   time: number;
   x: number;
   y: number;
+  sequence: number;
 }
 
 interface Track {
@@ -57,6 +58,7 @@ interface Track {
   tagOffsetX: number;
   tagOffsetY: number;
   trail: TrailPoint[];
+  nextTrailSequence: number;
   seen: boolean;
 }
 
@@ -359,6 +361,7 @@ export class Scope {
           tagOffsetX: 0,
           tagOffsetY: 0,
           trail: [],
+          nextTrailSequence: 0,
           seen: true,
         };
         this.tracks.set(ac.callsign, tr);
@@ -369,8 +372,9 @@ export class Scope {
       }
       if (ac.isOnGround) {
         tr.trail = [];
+        tr.nextTrailSequence = 0;
       } else {
-        tr.trail.push({ time: now, x: snap.x, y: snap.y });
+        tr.trail.push({ time: now, x: snap.x, y: snap.y, sequence: tr.nextTrailSequence++ });
       }
 
       const alt = ac.isOnGround ? "GND" : String(Math.max(0, Math.round(ac.altitude / 100))).padStart(3, "0");
@@ -684,8 +688,8 @@ export class Scope {
     let hasDots = false;
     for (const t of this.tracks.values()) {
       if (t.ac.isOnGround) continue;
-      for (let i = 0; i < t.trail.length; i += 2) {
-        const point = t.trail[i];
+      for (const point of t.trail) {
+        if (point.sequence % 2 !== 0) continue;
         g.circle(point.x, point.y, radius);
         hasDots = true;
       }
