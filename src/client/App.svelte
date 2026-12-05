@@ -102,6 +102,7 @@
 <div class="stage" bind:this={host}></div>
 
 <div class="overlay">
+  <span class="version">v1.0.0</span>
   <div class="toolbar">
     <b class="brand">24Control</b>
     <div class="seg">
@@ -232,6 +233,15 @@
     position: fixed;
     inset: 0;
     pointer-events: none;
+  }
+  .version {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    color: var(--text-secondary);
+    font-size: 10px;
+    line-height: 1;
+    z-index: 100000;
   }
   .toolbar {
     position: absolute;
