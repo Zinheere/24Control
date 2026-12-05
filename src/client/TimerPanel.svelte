@@ -78,11 +78,17 @@
         onclick={() => setDuration(seconds)}
       >{seconds}s</button>
     {/each}
-  </div>
-  <div class="custom">
-    <label for="timer-custom">Custom (seconds)</label>
-    <input id="timer-custom" type="number" min="1" step="1" bind:value={customSeconds} />
-    <button disabled={!customIsValid} onclick={setCustomDuration}>Set</button>
+    <input
+      class:selected={customIsValid && durationSeconds === customSeconds}
+      aria-label="Custom timer duration in seconds"
+      title="Custom timer duration in seconds"
+      placeholder="Custom"
+      type="number"
+      min="1"
+      step="1"
+      bind:value={customSeconds}
+      onchange={setCustomDuration}
+    />
   </div>
   <div class="actions">
     <button onclick={toggleTimer}>{running ? "Pause" : paused ? "Resume" : "Start"}</button>
@@ -116,21 +122,19 @@
     font-variant-numeric: tabular-nums;
   }
   .presets button,
+  .presets input,
   .actions button {
     flex: 1;
+    min-width: 0;
   }
-  .presets button.selected {
+  .presets button.selected,
+  .presets input.selected {
     border-color: var(--departure-tag);
     background: #34321d;
   }
-  .custom {
-    display: grid;
-    grid-template-columns: 1fr 90px auto;
-    align-items: center;
-    gap: 6px;
-  }
-  .custom input {
-    width: 100%;
+  .presets input {
+    width: 0;
     box-sizing: border-box;
+    padding: 2px 4px;
   }
 </style>
