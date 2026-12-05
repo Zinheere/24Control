@@ -301,6 +301,14 @@ export class Scope {
     this.updateFixTextScale();
   }
 
+  setIslandOutlineWidth(width: number) {
+    const safeWidth = Number.isFinite(width) ? width : 1;
+    const strokeWidth = Math.min(2, Math.max(0.5, safeWidth));
+    for (const path of this.mapOutlineTransform.querySelectorAll("path")) {
+      path.setAttribute("stroke-width", String(strokeWidth));
+    }
+  }
+
   setVectorDuration(seconds: number) {
     const safeSeconds = Number.isFinite(seconds) ? seconds : DEFAULT_VECTOR_DURATION_SECONDS;
     this.vectorDurationSeconds = Math.min(MAX_VECTOR_DURATION_SECONDS, Math.max(MIN_VECTOR_DURATION_SECONDS, safeSeconds));

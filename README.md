@@ -39,6 +39,7 @@ Open http://localhost:5173 (dev) or http://localhost:3000 (prod).
 On open, the centered setup screen lets you choose an airport and station before starting, or continue as an observer.
 The client uses the main server; strip controls appear only after choosing a station, with Enroute available only to CTR positions.
 Drag to pan, wheel to zoom, click a target to select. Double-click a strip to centre on its aircraft.
+Settings includes an island-outline thickness slider from 0.5px to 2px.
 Strip bays and the Info window are floating windows (drag, resize, minimise); layouts persist in localStorage.
 Double-left-click an aircraft tag on the scope to reset its dragged position.
 Strip bays show one flight per table row with callsign, aircraft, status, dep/arr, runway, SID/STAR, cleared/cruise FL, route, ASSR, and IFR-cleared columns. Runway, SID/STAR, cleared FL, ASSR, and IFR-cleared values sync between controllers.

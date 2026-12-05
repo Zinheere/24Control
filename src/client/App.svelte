@@ -18,6 +18,7 @@
   let settingsOpen = $state(false);
   let updateAvailable = $state(false);
   let scopeTextSize = $state(13);
+  let islandOutlineWidth = $state(1);
   let vectorDurationSeconds = $state(30);
   let historyDurationSeconds = $state(30);
   let activeScope: Scope | undefined;
@@ -131,6 +132,7 @@
       if (dead) return scope.destroy();
       activeScope = scope;
       scope.setTextSize(scopeTextSize);
+      scope.setIslandOutlineWidth(islandOutlineWidth);
       scope.setVectorDuration(vectorDurationSeconds);
       scope.setHistoryDuration(historyDurationSeconds);
       try {
@@ -228,6 +230,22 @@
         oninput={(event) => {
           scopeTextSize = Number(event.currentTarget.value);
           activeScope?.setTextSize(scopeTextSize);
+        }}
+      />
+      <label for="island-outline-width">
+        <span>Island outline thickness</span>
+        <output>{islandOutlineWidth.toFixed(1)}px</output>
+      </label>
+      <input
+        id="island-outline-width"
+        type="range"
+        min="0.5"
+        max="2"
+        step="0.1"
+        value={islandOutlineWidth}
+        oninput={(event) => {
+          islandOutlineWidth = Number(event.currentTarget.value);
+          activeScope?.setIslandOutlineWidth(islandOutlineWidth);
         }}
       />
       <label for="scope-vector-duration">
