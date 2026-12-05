@@ -39,3 +39,11 @@ Open http://localhost:5173 (dev) or http://localhost:3000 (prod).
 Drag to pan, wheel to zoom, click a target to select. Double-click a strip to centre on its aircraft.
 Strip bays and the Info window are floating windows (drag, resize, minimise); layouts persist in localStorage.
 Strip order and notes sync to every controller through the server.
+
+## Aircraft callsigns
+
+Scope labels use a flight-plan callsign when one is available, otherwise they use the live in-game callsign. Common three-letter airline/operator codes followed by a flight number are rendered using their spoken name (for example, `AAL123` becomes `American 123`); the shared code-to-name data and `spokenCallsign` formatter are in [src/shared/callsigns.ts](src/shared/callsigns.ts). Add or update entries in `SPOKEN_CALLSIGNS` to support more operators. Unknown coded callsigns keep the supplied flight-plan name when present, or fall back to the in-game callsign.
+
+The in-game callsign remains the internal aircraft key for selection, markers, trails, and flight-plan lookup; only the displayed scope label is formatted.
+
+The app displays its version from `package.json` and checks `/api/version` once a minute. When the deployed version changes, a reload notice appears so controllers can refresh when convenient.

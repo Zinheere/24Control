@@ -9,14 +9,30 @@
   import StripBay from "./windows/StripBay.svelte";
   import InfoPanel from "./windows/InfoPanel.svelte";
 
+  const APP_VERSION = __APP_VERSION__;
   let host: HTMLDivElement;
   let airportSel = $state("");
   let stationSel = $state("");
   let settingsOpen = $state(false);
+  let updateAvailable = $state(false);
   let scopeTextSize = $state(13);
   let vectorDurationSeconds = $state(30);
   let historyDurationSeconds = $state(30);
   let activeScope: Scope | undefined;
+
+  async function checkForUpdate() {
+    try {
+      const response = await fetch("/api/version", { cache: "no-store" });
+      if (!response.ok) throw new Error(`Version check failed: HTTP ${response.status}`);
+      const data: unknown = await response.json();
+      if (typeof data !== "object" || data === null || !("version" in data) || typeof data.version !== "string") {
+        throw new Error("Version check returned an invalid response");
+      }
+      updateAvailable = data.version !== APP_VERSION;
+    } catch (error) {
+      console.error("Failed to check for app updates", error);
+    }
+  }
 
   const bays: [Bay, string][] = [
     ["dep", "DEP"],
@@ -70,6 +86,8 @@
   onMount(() => {
     let scope: Scope | undefined;
     let dead = false;
+    void checkForUpdate();
+    const updateTimer = window.setInterval(() => void checkForUpdate(), 60_000);
 
     (async () => {
       scope = await Scope.create(host);
@@ -92,6 +110,7 @@
 
     return () => {
       dead = true;
+      window.clearInterval(updateTimer);
       stopNet();
       if (activeScope === scope) activeScope = undefined;
       scope?.destroy();
@@ -102,7 +121,7 @@
 <div class="stage" bind:this={host}></div>
 
 <div class="overlay">
-  <span class="version">v1.0.0</span>
+  <span class="version">v{APP_VERSION}</span>
   <div class="toolbar">
     <b class="brand">24Control</b>
     <div class="seg">
@@ -182,6 +201,12 @@
   {/if}
 
   <div class="right-panel">
+    {#if updateAvailable}
+      <div class="banner update" role="status" aria-live="polite">
+        <span>A new version is available.</span>
+        <button onclick={() => window.location.reload()}>Reload</button>
+      </div>
+    {/if}
     {#if !store.connected}
       <div class="banner bad">Connection to 24control server lost, reconnecting…</div>
     {:else if store.upstream === "down"}
@@ -310,6 +335,14 @@
   }
   .banner.warn {
     background: #5c4a1f;
+  }
+  .banner.update {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #23452d;
+    pointer-events: auto;
   }
   .right-panel {
     position: absolute;

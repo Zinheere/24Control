@@ -3,6 +3,7 @@ import type { AircraftItem, Airport, Fix } from "../../shared/schemas.ts";
 import { FT_PER_STUD, GAME_KT_TO_STUDS_S, gameKtToKt } from "../../shared/units.ts";
 import { bus, store } from "../store.svelte.ts";
 import type { AirportBounds } from "../../shared/schemas.ts";
+import { spokenCallsign } from "../../shared/callsigns.ts";
 
 const MIN_ZOOM = 0.002; // px per stud
 const MAX_ZOOM = 2;
@@ -346,11 +347,16 @@ export class Scope {
 
     for (const ac of list) {
       const snap: Snap = { x: ac.position.x, y: ac.position.y, hdg: ac.heading };
+      const planCallsign = store.plans[ac.callsign]?.plan.callsign;
+      const planName = typeof planCallsign === "string" ? planCallsign.trim() : "";
+      const displayCallsign =
+        spokenCallsign(planName) ??
+        (planName && planName !== "N/A" ? planName : spokenCallsign(ac.callsign) ?? ac.callsign);
       let tr = this.tracks.get(ac.callsign);
       if (!tr) {
         const sprite = new Sprite(this.planeTex);
         sprite.anchor.set(0.5);
-        const label = this.createText(ac.callsign, COLOR.target);
+        const label = this.createText(displayCallsign, COLOR.target);
         this.aircraftLayer.addChild(sprite);
         this.labelLayer.addChild(label);
         tr = {
@@ -380,7 +386,7 @@ export class Scope {
       }
 
       const alt = ac.isOnGround ? "GND" : String(Math.max(0, Math.round(ac.altitude / 100))).padStart(3, "0");
-      const text = `${ac.callsign}\n${alt} ${Math.round(gameKtToKt(ac.groundSpeed))}`;
+      const text = `${displayCallsign}\n${alt} ${Math.round(gameKtToKt(ac.groundSpeed))}`;
       if (text !== tr.labelText) {
         tr.labelText = text;
         tr.label.text = text;

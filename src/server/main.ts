@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import sirv from "sirv";
@@ -16,6 +16,9 @@ const ROOT = join(import.meta.dirname, "../..");
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = process.env.DATA_DIR ?? join(ROOT, "var"); // keep the DB outside the release dir in prod
 const PLAN_TTL_MS = Number(process.env.PLAN_TTL_MIN ?? 10) * 60_000;
+const { version: APP_VERSION } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+  version: string;
+};
 
 const cache = new Cache();
 const plans = new PlanStore(DATA_DIR);
@@ -68,6 +71,12 @@ const http = createServer((req, res) => {
         aircraft: { main: cache.acft.main.size, event: cache.acft.event.size },
       }),
     );
+    return;
+  }
+  if (path === "/api/version") {
+    res.setHeader("content-type", "application/json");
+    res.setHeader("cache-control", "no-store");
+    res.end(JSON.stringify({ version: APP_VERSION }));
     return;
   }
   if (path === "/api/map") {
