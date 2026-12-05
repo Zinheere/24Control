@@ -11,6 +11,20 @@
 
   const airport = $derived(store.airports.find((a) => a.icao === win.airport));
   const acftBy = $derived(new Map(store.acft.map((a) => [a.callsign, a])));
+  const aircraftHues = $derived.by(() => {
+    const callsigns = [...new Set(Object.values(store.plans).map((record) => record.plan.realcallsign))]
+      .filter(Boolean)
+      .sort();
+    const used = new Set<number>();
+    const hues = new Map<string, number>();
+    for (const callsign of callsigns) {
+      let hue = callsignHue(callsign);
+      while (used.has(hue) && used.size < 360) hue = (hue + 137) % 360;
+      used.add(hue);
+      hues.set(callsign, hue);
+    }
+    return hues;
+  });
 
   const rows = $derived.by(() => {
     const icao = win.airport!;
@@ -29,6 +43,14 @@
     out.sort((a, b) => a.order - b.order || a.rec.receivedAt - b.rec.receivedAt);
     return out;
   });
+
+  function callsignHue(callsign: string): number {
+    let hash = 2166136261;
+    for (const char of callsign.toUpperCase()) {
+      hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    }
+    return (hash >>> 0) % 360;
+  }
 
   function saveFields(
     callsign: string,
@@ -74,6 +96,7 @@
         <tr
           class:selected={store.selected === cs}
           class:emergency={r.ac?.isEmergencyOccuring}
+          style={`--strip-color: hsl(${aircraftHues.get(cs) ?? callsignHue(cs)}, 75%, 58%)`}
           aria-selected={store.selected === cs}
           onclick={() => select(cs)}
           onkeydown={(e) => e.key === "Enter" && select(cs)}
@@ -151,14 +174,14 @@
   }
   table {
     width: 100%;
-    min-width: 1185px;
+    min-width: 900px;
     border-collapse: collapse;
     table-layout: fixed;
     font-size: 11px;
   }
   th,
   td {
-    padding: 4px 3px;
+    padding: 3px 2px;
     border-bottom: 1px solid var(--ui-border);
     text-align: left;
     overflow: hidden;
@@ -171,18 +194,18 @@
     font-weight: normal;
     white-space: nowrap;
   }
-  th:nth-child(1) { width: 130px; }
-  th:nth-child(2) { width: 75px; }
-  th:nth-child(3) { width: 90px; }
-  th:nth-child(4), th:nth-child(5) { width: 60px; }
-  th:nth-child(6) { width: 85px; }
-  th:nth-child(7) { width: 130px; }
-  th:nth-child(8), th:nth-child(9) { width: 85px; }
-  th:nth-child(10) { width: 200px; }
-  th:nth-child(11) { width: 85px; }
-  th:nth-child(12) { width: 100px; }
+  th:nth-child(1) { width: 110px; }
+  th:nth-child(2) { width: 60px; }
+  th:nth-child(3) { width: 78px; }
+  th:nth-child(4), th:nth-child(5) { width: 48px; }
+  th:nth-child(6) { width: 62px; }
+  th:nth-child(7) { width: 92px; }
+  th:nth-child(8), th:nth-child(9) { width: 62px; }
+  th:nth-child(10) { width: 160px; }
+  th:nth-child(11) { width: 62px; }
+  th:nth-child(12) { width: 84px; }
   tbody tr {
-    border-left: 3px solid var(--arrival-tag);
+    border-left: 3px solid var(--strip-color);
     background: var(--interface-secondary);
     cursor: pointer;
   }
@@ -190,11 +213,11 @@
     background: #202020;
   }
   tbody tr.selected {
-    border-left-color: var(--departure-tag);
+    border-left-color: var(--strip-color);
     background: #242424;
   }
   tbody tr.emergency {
-    border-left-color: #ff4d4d;
+    border-left-color: var(--strip-color);
     background: #3a1c1c;
   }
   .callsign {

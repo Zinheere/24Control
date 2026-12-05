@@ -41,7 +41,6 @@
   const bays: [Bay, string][] = [
     ["dep", "DEP"],
     ["arr", "ARR"],
-    ["enr", "ENR"],
   ];
 
   const icao = $derived(airportSel || store.airports[0]?.icao || "");
@@ -64,6 +63,17 @@
       .sort((a, b) => a.station.airport.localeCompare(b.station.airport) || a.station.position.localeCompare(b.station.position)),
   );
 
+  function airportsForStation(position: string) {
+    return position === "CTR" ? (selectedAirport?.topDowns ?? []) : icao ? [icao] : [];
+  }
+
+  function openStationBay(bay: Bay) {
+    if (!selectedStation) return;
+    for (const airport of airportsForStation(selectedStation.station.position)) {
+      store.openWindow("strips", airport, bay);
+    }
+  }
+
   function stationRow(station: Position) {
     const airport =
       store.airports.find((entry) => entry.icao === station.airport) ??
@@ -80,16 +90,20 @@
     if (!row) return false;
     stationSel = key;
     store.clearWindows();
+    const airports = airportsForStation(row.station.position);
     const gap = 12;
     const left = 12;
     const top = 64;
-    for (const [index, [bay]] of bays.entries()) {
-      store.openWindow("strips", row.station.airport, bay);
-      const win = store.windows.find((item) => item.id === `strips:${row.station.airport}:${bay}`);
-      if (!win) continue;
-      const columns = Math.max(1, Math.floor((window.innerWidth - left * 2 + gap) / (win.w + gap)));
-      win.x = left + (index % columns) * (win.w + gap);
-      win.y = top + Math.floor(index / columns) * (win.h + gap);
+    for (const airport of airports) {
+      for (const [bay] of bays) {
+        store.openWindow("strips", airport, bay);
+        const win = store.windows.find((item) => item.id === `strips:${airport}:${bay}`);
+        if (!win) continue;
+        const index = store.windows.filter((item) => item.kind === "strips").indexOf(win);
+        const columns = Math.max(1, Math.floor((window.innerWidth - left * 2 + gap) / (win.w + gap)));
+        win.x = left + (index % columns) * (win.w + gap);
+        win.y = top + Math.floor(index / columns) * (win.h + gap);
+      }
     }
     store.persist();
     return true;
@@ -165,9 +179,7 @@
     <b class="brand">24Control</b>
     {#if selectedStation}
       {#each bays as [bay, label]}
-        {#if bay !== "enr" || selectedStation.station.position === "CTR"}
-          <button disabled={!icao} onclick={() => store.openWindow("strips", icao, bay)}>{label}</button>
-        {/if}
+        <button disabled={!icao} onclick={() => openStationBay(bay)}>{label}</button>
       {/each}
     {/if}
     <button onclick={() => store.openWindow("info")}>Info</button>
