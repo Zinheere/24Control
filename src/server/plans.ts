@@ -3,8 +3,20 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Plan, Server } from "../shared/protocol.ts";
 import type { Aircraft, Bay, FlightPlan, Strip } from "../shared/schemas.ts";
+import { StripEdits } from "../shared/schemas.ts";
+import * as v from "valibot";
 
 export const stripKey = (callsign: string, airport: string) => `${callsign}|${airport}`;
+
+/** Parse the stored edits JSON, dropping anything that no longer validates. */
+function parseEdits(raw: string): StripEdits {
+  try {
+    const parsed = v.safeParse(StripEdits, JSON.parse(raw));
+    return parsed.success ? parsed.output : {};
+  } catch {
+    return {};
+  }
+}
 
 /** Flight plan + strip store. SQLite is the source of truth on disk; memory is the working copy. */
 export class PlanStore {
@@ -39,6 +51,8 @@ export class PlanStore {
       cleared_fl: "TEXT NOT NULL DEFAULT ''",
       assr: "TEXT NOT NULL DEFAULT ''",
       ifr_cleared: "INTEGER NOT NULL DEFAULT 0",
+      status: "TEXT NOT NULL DEFAULT ''",
+      edits: "TEXT NOT NULL DEFAULT '{}'",
     };
     for (const [name, definition] of Object.entries(addedColumns)) {
       if (!stripColumns.has(name)) this.db.exec(`ALTER TABLE strips ADD COLUMN ${name} ${definition}`);
@@ -71,6 +85,8 @@ export class PlanStore {
       cleared_fl: string;
       assr: string;
       ifr_cleared: number;
+      status: string;
+      edits: string;
     };
     for (const row of this.db.prepare("SELECT * FROM strips").all() as StripRow[]) {
       const strip: Strip = {
@@ -84,6 +100,8 @@ export class PlanStore {
         clearedFl: row.cleared_fl,
         assr: row.assr,
         ifrCleared: row.ifr_cleared !== 0,
+        status: row.status,
+        edits: parseEdits(row.edits),
       };
       this.strips.set(stripKey(strip.realcallsign, strip.airport), strip);
     }
@@ -168,16 +186,19 @@ export class PlanStore {
       clearedFl: s.clearedFl ?? previous?.clearedFl ?? "",
       assr: s.assr ?? previous?.assr ?? "",
       ifrCleared: s.ifrCleared ?? previous?.ifrCleared ?? false,
+      status: s.status ?? previous?.status ?? "",
+      edits: s.edits ?? previous?.edits ?? {},
     };
     this.strips.set(key, strip);
     this.db
       .prepare(
-        `INSERT INTO strips (realcallsign, airport, bay, position, note, runway, sid_star, cleared_fl, assr, ifr_cleared)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO strips (realcallsign, airport, bay, position, note, runway, sid_star, cleared_fl, assr, ifr_cleared, status, edits)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(realcallsign, airport) DO UPDATE SET
            bay = excluded.bay, position = excluded.position, note = excluded.note,
            runway = excluded.runway, sid_star = excluded.sid_star, cleared_fl = excluded.cleared_fl,
-           assr = excluded.assr, ifr_cleared = excluded.ifr_cleared`,
+           assr = excluded.assr, ifr_cleared = excluded.ifr_cleared,
+           status = excluded.status, edits = excluded.edits`,
       )
       .run(
         strip.realcallsign,
@@ -190,6 +211,8 @@ export class PlanStore {
         strip.clearedFl,
         strip.assr,
         strip.ifrCleared ? 1 : 0,
+        strip.status,
+        JSON.stringify(strip.edits),
       );
     return strip;
   }
@@ -212,6 +235,8 @@ export class PlanStore {
           clearedFl: prev?.clearedFl ?? "",
           assr: prev?.assr ?? "",
           ifrCleared: prev?.ifrCleared ?? false,
+          status: prev?.status ?? "",
+          edits: prev?.edits ?? {},
         };
         if (prev && prev.position === i && prev.bay === bay) return;
         this.upsertStrip(next);

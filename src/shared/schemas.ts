@@ -56,6 +56,16 @@ export type ATIS = v.InferOutput<typeof ATIS>;
 export const Bay = v.picklist(["dep", "arr", "enr"]);
 export type Bay = v.InferOutput<typeof Bay>;
 
+/** Per-strip display overrides for flight-plan fields. The plan itself is never changed. */
+export const StripEdits = v.object({
+  aircraft: v.optional(v.pipe(v.string(), v.maxLength(16))),
+  departing: v.optional(v.pipe(v.string(), v.maxLength(8))),
+  arriving: v.optional(v.pipe(v.string(), v.maxLength(8))),
+  flightlevel: v.optional(v.pipe(v.string(), v.maxLength(8))),
+  route: v.optional(v.pipe(v.string(), v.maxLength(256))),
+});
+export type StripEdits = v.InferOutput<typeof StripEdits>;
+
 export const Strip = v.object({
   realcallsign: v.pipe(v.string(), v.maxLength(64)),
   airport: v.pipe(v.string(), v.maxLength(8)),
@@ -67,6 +77,9 @@ export const Strip = v.object({
   clearedFl: v.optional(v.pipe(v.string(), v.maxLength(8))),
   assr: v.optional(v.pipe(v.string(), v.maxLength(8))),
   ifrCleared: v.optional(v.boolean()),
+  /** Controller-set status. Empty means "show the automatic status from live data". */
+  status: v.optional(v.pipe(v.string(), v.maxLength(24))),
+  edits: v.optional(StripEdits),
 });
 export type Strip = v.InferOutput<typeof Strip>;
 

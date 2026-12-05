@@ -5,6 +5,7 @@
   import { Scope } from "./scope/Scope.ts";
   import type { MapData } from "../shared/protocol.ts";
   import type { Bay, Position } from "../shared/schemas.ts";
+  import { distanceNM } from "../shared/units.ts";
   import Window from "./windows/Window.svelte";
   import StripBay from "./windows/StripBay.svelte";
   import InfoPanel from "./windows/InfoPanel.svelte";
@@ -109,6 +110,51 @@
       .map(stationRow)
       .sort((a, b) => a.station.airport.localeCompare(b.station.airport) || a.station.position.localeCompare(b.station.position)),
   );
+
+  /** Wind to show for an airport: from its ATIS if it states one, else from the nearest aircraft's wind reading. */
+  const WIND_AIRCRAFT_RANGE_NM = 10;
+  const ATIS_WIND_PATTERNS = [
+    /\b(\d{3}|VRB)(\d{2,3})(?:G\d{2,3})?KT\b/i, // METAR style: 27010KT
+    /\bWINDS?\s*:?\s*(\d{3}|VRB)\s*(?:\/|AT|DEG\w*)?\s*(\d{1,3})\b/i, // WIND 270/10, WIND 270 AT 10
+    /\b(\d{3}|VRB)\s*\/\s*(\d{1,3})\b/i, // bare 270/10
+  ];
+
+  function atisWind(content: string): string | undefined {
+    for (const pattern of ATIS_WIND_PATTERNS) {
+      const match = pattern.exec(content);
+      if (match) return `${match[1]}/${Number(match[2])}`;
+    }
+    return undefined;
+  }
+
+  function windFor(code: string): string | undefined {
+    const fromAtis = atisWind(store.atis[code]?.content ?? "");
+    if (fromAtis) return fromAtis;
+    const airport = store.airports.find((entry) => entry.icao === code);
+    if (!airport) return undefined;
+    let best: { wind: string; distance: number } | undefined;
+    for (const ac of store.acft) {
+      if (!ac.wind) continue;
+      const distance = distanceNM(ac.position, { x: airport.x, y: airport.y });
+      if (distance <= WIND_AIRCRAFT_RANGE_NM && (!best || distance < best.distance)) best = { wind: ac.wind, distance };
+    }
+    return best?.wind;
+  }
+
+  /** Airports with a staffed station; a staffed CTR counts as its host airport. */
+  const controlledWinds = $derived.by(() => {
+    const codes = new Set<string>();
+    for (const station of store.controllers) {
+      if (!station.holder) continue;
+      if (station.position === "CTR") {
+        const host = store.airports.find((entry) => entry.ctrControllers.includes(station.airport));
+        if (host) codes.add(host.icao);
+      } else {
+        codes.add(station.airport);
+      }
+    }
+    return [...codes].sort().map((code) => ({ code, wind: windFor(code) }));
+  });
 
   function airportsForStation(position: string) {
     return position === "CTR" ? (selectedAirport?.topDowns ?? []) : icao ? [icao] : [];
@@ -233,6 +279,13 @@
     <button onclick={() => (setupOpen = true)}>Setup</button>
     <button aria-expanded={settingsOpen} aria-controls="scope-settings" onclick={() => (settingsOpen = !settingsOpen)}>Settings</button>
     <span class="count">{store.acft.length} ac</span>
+    {#if controlledWinds.length}
+      <span class="winds" title={controlledWinds.map((w) => `${w.code} ${w.wind ?? "—"}`).join("  ")}>
+        {#each controlledWinds as w (w.code)}
+          <span class="wind"><b>{w.code}</b> {w.wind ?? "—"}</span>
+        {/each}
+      </span>
+    {/if}
   </div>
 
   {#if setupOpen}
@@ -433,6 +486,24 @@
   .brand {
     margin-right: 4px;
     color: var(--text-primary);
+  }
+  .winds {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+    /* stay clear of the online-stations panel on the right */
+    max-width: calc(100vw - 760px);
+    overflow: hidden;
+    padding-left: 8px;
+    border-left: 1px solid var(--ui-border);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .wind b {
+    color: var(--text-primary);
+    font-weight: 600;
   }
   .settings {
     position: absolute;

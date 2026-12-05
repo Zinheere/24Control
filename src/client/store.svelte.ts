@@ -107,7 +107,7 @@ class Store {
       bay,
       x: 20 + (n % 8) * 28,
       y: 70 + (n % 8) * 28,
-      w: kind === "strips" ? 930 : 320,
+      w: kind === "strips" ? 892 : 320,
       h: kind === "info" ? 360 : kind === "timer" ? 124 : 300,
       minimized: false,
       z: ++this.zTop,

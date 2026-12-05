@@ -2,12 +2,63 @@
   import { bus, store, stripKey, type WinState } from "../store.svelte.ts";
   import { send } from "../net.ts";
   import { distanceNM } from "../../shared/units.ts";
-  import type { Bay, Strip } from "../../shared/schemas.ts";
+  import type { Plan } from "../../shared/protocol.ts";
+  import type { AircraftItem, Bay, FlightPlan, Strip, StripEdits } from "../../shared/schemas.ts";
 
   let { win }: { win: WinState } = $props();
 
   /** Enroute strips: aircraft within this range of the airport whose plan touches neither end. */
   const ENROUTE_RANGE_NM = 60;
+
+  /** Flight-plan fields a controller can override on one strip (the plan itself is never changed). */
+  type PlanKey = keyof StripEdits;
+  /** Fields stored on the strip itself. */
+  type StripFieldKey = "runway" | "sidStar" | "clearedFl" | "assr";
+  type EditKey = PlanKey | StripFieldKey;
+  type ColumnKey = "callsign" | "status" | "cleared" | EditKey;
+  interface Column {
+    key: ColumnKey;
+    label: string;
+    width: number;
+    max?: number;
+    /** Snug cell (no side padding) for short codes like airport ICAOs. */
+    tight?: boolean;
+  }
+
+  const COLUMNS: Column[] = [
+    { key: "callsign", label: "Callsign", width: 110 },
+    { key: "aircraft", label: "Acft", width: 60, max: 16 },
+    { key: "status", label: "Status", width: 96 },
+    { key: "departing", label: "Dep", width: 30, max: 8, tight: true },
+    { key: "arriving", label: "Arr", width: 30, max: 8, tight: true },
+    { key: "runway", label: "Runway", width: 62, max: 16 },
+    { key: "sidStar", label: "SID/STAR", width: 92, max: 64 },
+    { key: "clearedFl", label: "Cleared FL", width: 62, max: 8 },
+    { key: "flightlevel", label: "Cruise FL", width: 62, max: 8 },
+    { key: "route", label: "Route", width: 160, max: 256 },
+    { key: "assr", label: "ASSR", width: 62, max: 8 },
+    { key: "cleared", label: "Cleared", width: 56 },
+  ];
+  const TABLE_WIDTH = COLUMNS.reduce((sum, column) => sum + column.width, 0);
+
+  const PLAN_KEYS: string[] = ["aircraft", "departing", "arriving", "flightlevel", "route"];
+  const STRIP_FIELD_KEYS: string[] = ["runway", "sidStar", "clearedFl", "assr"];
+  const isPlanKey = (key: string): key is PlanKey => PLAN_KEYS.includes(key);
+  const isStripFieldKey = (key: string): key is StripFieldKey => STRIP_FIELD_KEYS.includes(key);
+  const isEditKey = (key: string): key is EditKey => isPlanKey(key) || isStripFieldKey(key);
+
+  /** Controller-set statuses. Leaving it on the first option shows the automatic status from live data. */
+  const STATUS_OPTIONS = ["PARKED", "PUSHBACK", "TAXI", "HOLDING", "LINED UP", "AIRBORNE", "INBOUND", "LANDED", "HANDED OFF"];
+
+  interface Row {
+    rec: Plan;
+    p: FlightPlan;
+    ac: AircraftItem | undefined;
+    st: Strip | undefined;
+    airport: string;
+    airportOrder: number;
+    order: number;
+  }
 
   const airportCodes = $derived(win.airports ?? (win.airport ? [win.airport] : []));
   const airportsByCode = $derived(new Map(store.airports.map((a) => [a.icao, a])));
@@ -28,7 +79,7 @@
   });
 
   const rows = $derived.by(() => {
-    const out = [];
+    const out: Row[] = [];
     // A merged (CTR) enroute bay can see one aircraft near several airports; list it once.
     const seenEnroute = new Set<string>();
     for (const [airportOrder, airportCode] of airportCodes.entries()) {
@@ -69,42 +120,181 @@
     return (hash >>> 0) % 360;
   }
 
+  // ---------- Values ----------
+
+  function autoStatus(r: Row): string {
+    return !r.ac ? "NO CONTACT" : r.ac.isEmergencyOccuring ? "EMERGENCY" : r.ac.isOnGround ? "GND" : "AIR";
+  }
+
+  function callsignText(p: FlightPlan): string {
+    return p.callsign && p.callsign !== "N/A" ? p.callsign : p.realcallsign;
+  }
+
+  /** The value straight from the flight plan, with "N/A" treated as empty. */
+  function planValue(p: FlightPlan, key: PlanKey): string {
+    const value = p[key] ?? "";
+    return key === "route" && value === "N/A" ? "" : value;
+  }
+
+  /** What the field currently holds: the strip's own value, or the plan value unless overridden. */
+  function rawValue(p: FlightPlan, st: Strip | undefined, key: EditKey): string {
+    if (isPlanKey(key)) return st?.edits?.[key] ?? planValue(p, key);
+    return st?.[key] ?? "";
+  }
+
+  function shownValue(p: FlightPlan, st: Strip | undefined, key: EditKey): string {
+    const raw = rawValue(p, st, key);
+    if (!raw) return "—";
+    return key === "flightlevel" && /^\d+$/.test(raw) ? `FL${raw}` : raw;
+  }
+
+  // ---------- Saving ----------
+
+  /** The full strip as it stands now, so a partial change never blanks other fields. */
+  function stripFor(callsign: string, airport: string, index: number): Strip {
+    const current = store.strips[stripKey(callsign, airport)];
+    return {
+      realcallsign: callsign,
+      airport,
+      bay: win.bay!,
+      position: current?.position ?? index,
+      note: current?.note ?? "",
+      runway: current?.runway ?? "",
+      sidStar: current?.sidStar ?? "",
+      clearedFl: current?.clearedFl ?? "",
+      assr: current?.assr ?? "",
+      ifrCleared: current?.ifrCleared ?? false,
+      status: current?.status ?? "",
+      edits: current?.edits ?? {},
+    };
+  }
+
   function saveFields(
     callsign: string,
     airport: string,
     index: number,
-    fields: Partial<Pick<Strip, "runway" | "sidStar" | "clearedFl" | "assr" | "ifrCleared">>,
+    fields: Partial<Pick<Strip, StripFieldKey | "ifrCleared" | "status" | "edits">>,
   ) {
-    const current = store.strips[stripKey(callsign, airport)];
-    send({
-      t: "STRIP",
-      strip: {
-        realcallsign: callsign,
-        airport,
-        bay: win.bay!,
-        position: current?.position ?? index,
-        note: current?.note ?? "",
-        runway: current?.runway ?? "",
-        sidStar: current?.sidStar ?? "",
-        clearedFl: current?.clearedFl ?? "",
-        assr: current?.assr ?? "",
-        ifrCleared: current?.ifrCleared ?? false,
-        ...fields,
-      },
-    });
+    send({ t: "STRIP", strip: { ...stripFor(callsign, airport, index), ...fields } });
   }
 
   function select(callsign: string) {
     store.selected = callsign;
   }
+
+  // ---------- Double-click editing ----------
+
+  let editing = $state<{ cs: string; field: EditKey } | null>(null);
+
+  function focusSelect(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+
+  function stop(e: Event) {
+    e.stopPropagation();
+  }
+
+  function onRowDblClick(e: MouseEvent, r: Row) {
+    const field = (e.target as HTMLElement).closest<HTMLElement>("td[data-field]")?.dataset.field;
+    if (!field) return;
+    if (field === "callsign") bus.focus(r.p.realcallsign);
+    else if (isEditKey(field)) editing = { cs: r.p.realcallsign, field };
+  }
+
+  function editKeydown(e: KeyboardEvent & { currentTarget: EventTarget & HTMLInputElement }) {
+    e.stopPropagation(); // don't let Enter reach the row's select handler
+    if (e.key === "Enter") {
+      e.currentTarget.blur();
+    } else if (e.key === "Escape") {
+      e.currentTarget.dataset.cancel = "1";
+      e.currentTarget.blur();
+    }
+  }
+
+  function finishEdit(input: HTMLInputElement, r: Row, index: number, key: EditKey) {
+    // Removing the input can fire a second blur; only the first one counts.
+    if (editing?.cs !== r.p.realcallsign || editing.field !== key) return;
+    editing = null;
+    if (input.dataset.cancel === "1") return;
+    const next = input.value.trim();
+    if (next === rawValue(r.p, r.st, key)) return;
+    if (isPlanKey(key)) {
+      const edits: StripEdits = { ...(r.st?.edits ?? {}) };
+      if (next === "" || next === planValue(r.p, key)) delete edits[key];
+      else edits[key] = next;
+      saveFields(r.p.realcallsign, r.airport, index, { edits });
+    } else {
+      const fields: Partial<Pick<Strip, StripFieldKey>> = {};
+      fields[key] = next;
+      saveFields(r.p.realcallsign, r.airport, index, fields);
+    }
+  }
+
+  // ---------- Drag to reorder ----------
+
+  let drag = $state<{ cs: string; airport: string } | null>(null);
+  let dropMark = $state<{ cs: string; after: boolean } | null>(null);
+
+  function clearDrag() {
+    drag = null;
+    dropMark = null;
+  }
+
+  function dragStart(e: DragEvent, r: Row) {
+    if (editing) return e.preventDefault();
+    drag = { cs: r.p.realcallsign, airport: r.airport };
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", r.p.realcallsign); // Firefox won't start a drag without data
+    }
+  }
+
+  /** Strips only move within their own airport's group, since each airport keeps its own order. */
+  function dragOver(e: DragEvent, r: Row) {
+    if (!drag || drag.airport !== r.airport) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    if (r.p.realcallsign === drag.cs) {
+      dropMark = null;
+      return;
+    }
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dropMark = { cs: r.p.realcallsign, after: e.clientY > box.top + box.height / 2 };
+  }
+
+  function drop(e: DragEvent) {
+    e.preventDefault();
+    const from = drag;
+    const mark = dropMark;
+    clearDrag();
+    if (!from || !mark) return;
+    const group = rows.filter((row) => row.airport === from.airport).map((row) => row.p.realcallsign);
+    const reordered = group.filter((cs) => cs !== from.cs);
+    const target = reordered.indexOf(mark.cs);
+    if (target < 0) return;
+    reordered.splice(mark.after ? target + 1 : target, 0, from.cs);
+    if (reordered.join("|") === group.join("|")) return;
+    // Update locally first so the strip doesn't snap back while the server round-trips.
+    reordered.forEach((cs, position) => {
+      store.strips[stripKey(cs, from.airport)] = { ...stripFor(cs, from.airport, position), position };
+    });
+    send({ t: "STRIP_ORDER", airport: from.airport, bay: win.bay!, order: reordered });
+  }
 </script>
 
 <div class="bay">
-  <table>
+  <table style:width="{TABLE_WIDTH}px">
+    <colgroup>
+      {#each COLUMNS as column (column.key)}
+        <col style:width="{column.width}px" />
+      {/each}
+    </colgroup>
     <thead>
       <tr>
-        <th>Callsign</th><th>Acft</th><th>Status</th><th>Dep</th><th>Arr</th><th>Runway</th>
-        <th>SID/STAR</th><th>Cleared FL</th><th>Cruise FL</th><th>Route</th><th>ASSR</th><th>IFR Cleared</th>
+        {#each COLUMNS as column (column.key)}
+          <th class:tight={column.tight}>{column.label}</th>
+        {/each}
       </tr>
     </thead>
     <tbody>
@@ -114,72 +304,78 @@
         <tr
           class:selected={store.selected === cs}
           class:emergency={r.ac?.isEmergencyOccuring}
+          class:dragging={drag?.cs === cs}
+          class:drop-before={dropMark?.cs === cs && !dropMark.after}
+          class:drop-after={dropMark?.cs === cs && dropMark.after}
           style={`--strip-color: hsl(${aircraftHues.get(cs) ?? callsignHue(cs)}, 75%, 58%)`}
           aria-selected={store.selected === cs}
+          draggable={editing === null}
           onclick={() => select(cs)}
           onkeydown={(e) => e.key === "Enter" && select(cs)}
-          ondblclick={() => bus.focus(cs)}
+          ondblclick={(e) => onRowDblClick(e, r)}
+          ondragstart={(e) => dragStart(e, r)}
+          ondragover={(e) => dragOver(e, r)}
+          ondrop={drop}
+          ondragend={clearDrag}
           tabindex="0"
         >
-          <td class="callsign"><b>{r.p.callsign && r.p.callsign !== "N/A" ? r.p.callsign : cs}</b></td>
-          <td>{r.p.aircraft || "—"}</td>
-          <td>{!r.ac ? "NO CONTACT" : r.ac.isEmergencyOccuring ? "EMERGENCY" : r.ac.isOnGround ? "GND" : "AIR"}</td>
-          <td>{r.p.departing || "—"}</td>
-          <td>{r.p.arriving || "—"}</td>
-          <td>
-            <input
-              aria-label="Runway"
-              maxlength="16"
-              value={r.st?.runway ?? ""}
-              onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveFields(cs, r.airport, i, { runway: e.currentTarget.value })}
-            />
-          </td>
-          <td>
-            <input
-              aria-label="SID/STAR"
-              maxlength="64"
-              value={r.st?.sidStar ?? ""}
-              onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveFields(cs, r.airport, i, { sidStar: e.currentTarget.value })}
-            />
-          </td>
-          <td>
-            <input
-              aria-label="Cleared flight level"
-              maxlength="8"
-              value={r.st?.clearedFl ?? ""}
-              onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveFields(cs, r.airport, i, { clearedFl: e.currentTarget.value })}
-            />
-          </td>
-          <td>{r.p.flightlevel ? `FL${r.p.flightlevel}` : "—"}</td>
-          <td class="route" title={r.p.route}>{r.p.route && r.p.route !== "N/A" ? r.p.route : "—"}</td>
-          <td>
-            <input
-              aria-label="ASSR"
-              maxlength="8"
-              value={r.st?.assr ?? ""}
-              onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveFields(cs, r.airport, i, { assr: e.currentTarget.value })}
-            />
-          </td>
-          <td class="ifr-cleared">
-            {#if r.p.flightrules.trim().toUpperCase() === "IFR"}
-              <input
-                type="checkbox"
-                aria-label="IFR cleared"
-                checked={r.st?.ifrCleared ?? false}
-                onclick={(e) => e.stopPropagation()}
-                onchange={(e) => saveFields(cs, r.airport, i, { ifrCleared: e.currentTarget.checked })}
-              />
-            {:else}
-              —
+          {#each COLUMNS as column (column.key)}
+            {#if column.key === "callsign"}
+              <td class="callsign" data-field="callsign" title="Double-click to find on scope">
+                <b>{callsignText(r.p)}</b>
+              </td>
+            {:else if column.key === "status"}
+              <td data-field="status">
+                <select
+                  class:auto={!r.st?.status}
+                  aria-label="Status"
+                  title={r.st?.status ? undefined : "Automatic status from live data"}
+                  value={r.st?.status ?? ""}
+                  onclick={stop}
+                  onchange={(e) => saveFields(cs, r.airport, i, { status: e.currentTarget.value })}
+                >
+                  <option value="">{autoStatus(r)} · auto</option>
+                  {#each STATUS_OPTIONS as option (option)}
+                    <option value={option}>{option}</option>
+                  {/each}
+                </select>
+              </td>
+            {:else if column.key === "cleared"}
+              <td class="cleared" data-field="cleared">
+                <input
+                  type="checkbox"
+                  aria-label="Cleared"
+                  checked={r.st?.ifrCleared ?? false}
+                  onclick={stop}
+                  onchange={(e) => saveFields(cs, r.airport, i, { ifrCleared: e.currentTarget.checked })}
+                />
+              </td>
+            {:else if isEditKey(column.key)}
+              {@const key = column.key}
+              <td
+                class:tight={column.tight}
+                data-field={key}
+                title={key === "route" ? rawValue(r.p, r.st, key) || undefined : undefined}
+              >
+                {#if editing?.cs === cs && editing.field === key}
+                  <input
+                    use:focusSelect
+                    aria-label={column.label}
+                    maxlength={column.max}
+                    value={rawValue(r.p, r.st, key)}
+                    onclick={stop}
+                    onkeydown={editKeydown}
+                    onblur={(e) => finishEdit(e.currentTarget, r, i, key)}
+                  />
+                {:else}
+                  <span class:dim={!rawValue(r.p, r.st, key)}>{shownValue(r.p, r.st, key)}</span>
+                {/if}
+              </td>
             {/if}
-          </td>
+          {/each}
         </tr>
       {:else}
-        <tr><td class="empty dim" colspan="12">No flights</td></tr>
+        <tr><td class="empty dim" colspan={COLUMNS.length}>No flights</td></tr>
       {/each}
     </tbody>
   </table>
@@ -191,9 +387,7 @@
     max-width: calc(100vw - 16px);
     overflow-x: auto;
   }
-  /* Fixed width = sum of the column widths below (no percentage/max-content cycle). */
   table {
-    width: 928px;
     border-collapse: collapse;
     table-layout: fixed;
     font-size: 11px;
@@ -205,28 +399,32 @@
     text-align: left;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  td {
+    user-select: none; /* a double-click edits the field instead of selecting a word */
+  }
+  /* Airport codes: no side padding so Dep/Arr sit snug against their neighbours. */
+  th.tight,
+  td.tight {
+    padding-left: 0;
+    padding-right: 0;
+    text-align: center;
+  }
+  td.tight input {
+    padding: 2px 0;
+    text-align: center;
   }
   th {
     background: var(--interface-primary);
     color: var(--text-secondary);
     font-size: 10px;
     font-weight: normal;
-    white-space: nowrap;
   }
-  th:nth-child(1) { width: 110px; }
-  th:nth-child(2) { width: 60px; }
-  th:nth-child(3) { width: 78px; }
-  th:nth-child(4), th:nth-child(5) { width: 48px; }
-  th:nth-child(6) { width: 62px; }
-  th:nth-child(7) { width: 92px; }
-  th:nth-child(8), th:nth-child(9) { width: 62px; }
-  th:nth-child(10) { width: 160px; }
-  th:nth-child(11) { width: 62px; }
-  th:nth-child(12) { width: 84px; }
   tbody tr {
     border-left: 3px solid var(--strip-color);
     background: var(--interface-secondary);
-    cursor: pointer;
+    cursor: grab;
   }
   tbody tr:hover {
     background: #202020;
@@ -239,13 +437,21 @@
     border-left-color: var(--strip-color);
     background: #3a1c1c;
   }
-  .callsign {
-    white-space: nowrap;
+  tbody tr.dragging {
+    opacity: 0.4;
   }
-  .route {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  /* Drop markers sit on the cells because box-shadow on a row is unreliable with collapsed borders. */
+  tbody tr.drop-before td {
+    box-shadow: inset 0 2px 0 var(--strip-color);
+  }
+  tbody tr.drop-after td {
+    box-shadow: inset 0 -2px 0 var(--strip-color);
+  }
+  .callsign {
+    cursor: pointer;
+  }
+  .dim {
+    color: var(--text-secondary);
   }
   input:not([type="checkbox"]) {
     width: 100%;
@@ -253,8 +459,20 @@
     min-width: 0;
     padding: 2px;
     font-size: 10px;
+    user-select: text;
   }
-  .ifr-cleared {
+  select {
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 1px;
+    font-size: 10px;
+  }
+  select.auto {
+    color: var(--text-secondary);
+    font-style: italic;
+  }
+  .cleared {
     text-align: center;
   }
   .empty {
