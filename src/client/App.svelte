@@ -75,7 +75,18 @@
     store.clearWindows();
     const row = stationOptions.find((option) => option.key === key);
     if (!row) return;
-    for (const [bay] of bays) store.openWindow("strips", row.station.airport, bay);
+    const gap = 12;
+    const left = 12;
+    const top = 64;
+    for (const [index, [bay]] of bays.entries()) {
+      store.openWindow("strips", row.station.airport, bay);
+      const win = store.windows.find((item) => item.id === `strips:${row.station.airport}:${bay}`);
+      if (!win) continue;
+      const columns = Math.max(1, Math.floor((window.innerWidth - left * 2 + gap) / (win.w + gap)));
+      win.x = left + (index % columns) * (win.w + gap);
+      win.y = top + Math.floor(index / columns) * (win.h + gap);
+    }
+    store.persist();
   }
 
   function selectServer(server: Server) {
