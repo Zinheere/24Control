@@ -1,13 +1,10 @@
 import { Application, BitmapText, Container, Graphics, Sprite, Texture } from "pixi.js";
 import type { AircraftItem, Airport, Fix } from "../../shared/schemas.ts";
-import { GAME_KT_TO_STUDS_S, gameKtToKt, lerpHeading } from "../../shared/units.ts";
+import { gameKtToKt } from "../../shared/units.ts";
 import { bus, store } from "../store.svelte.ts";
 import type { AirportBounds } from "../../shared/schemas.ts";
 
-/** Render this far in the past so we always have two snapshots to interpolate between. */
-const RENDER_DELAY_MS = 1000;
-const TRAIL_POINTS = 20;
-const MAX_DEAD_RECKON_S = 3;
+const TRAIL_DURATION_MS = 60_000;
 const MIN_ZOOM = 0.002; // px per stud
 const MAX_ZOOM = 2;
 
@@ -23,22 +20,25 @@ const COLOR = {
 };
 
 interface Snap {
-  t: number;
   x: number;
   y: number;
   hdg: number;
-  gs: number;
+}
+
+interface TrailPoint {
+  time: number;
+  x: number;
+  y: number;
 }
 
 interface Track {
   callsign: string;
-  prev: Snap | null;
   curr: Snap;
   ac: AircraftItem;
   sprite: Sprite;
   label: BitmapText;
   labelText: string;
-  trail: { x: number; y: number }[];
+  trail: TrailPoint[];
   seen: boolean;
 }
 
@@ -174,7 +174,7 @@ export class Scope {
     for (const t of this.tracks.values()) t.seen = false;
 
     for (const ac of list) {
-      const snap: Snap = { t: now, x: ac.position.x, y: ac.position.y, hdg: ac.heading, gs: ac.groundSpeed };
+      const snap: Snap = { x: ac.position.x, y: ac.position.y, hdg: ac.heading };
       let tr = this.tracks.get(ac.callsign);
       if (!tr) {
         const sprite = new Sprite(this.planeTex);
@@ -182,16 +182,18 @@ export class Scope {
         const label = mkText(ac.callsign, COLOR.target);
         this.aircraftLayer.addChild(sprite);
         this.labelLayer.addChild(label);
-        tr = { callsign: ac.callsign, prev: null, curr: snap, ac, sprite, label, labelText: "", trail: [], seen: true };
+        tr = { callsign: ac.callsign, curr: snap, ac, sprite, label, labelText: "", trail: [], seen: true };
         this.tracks.set(ac.callsign, tr);
       } else {
-        tr.prev = tr.curr;
         tr.curr = snap;
         tr.ac = ac;
         tr.seen = true;
       }
-      tr.trail.push({ x: snap.x, y: snap.y });
-      if (tr.trail.length > TRAIL_POINTS) tr.trail.shift();
+      if (ac.isOnGround) {
+        tr.trail = [];
+      } else {
+        tr.trail.push({ time: now, x: snap.x, y: snap.y });
+      }
 
       const alt = ac.isOnGround ? "GND" : String(Math.max(0, Math.round(ac.altitude / 100))).padStart(3, "0");
       const text = `${ac.callsign}\n${alt} ${Math.round(gameKtToKt(ac.groundSpeed))}`;
@@ -316,6 +318,7 @@ export class Scope {
     this.trailWorld.position.set(this.ox, this.oy);
     this.trailWorld.scale.set(z);
 
+    this.pruneTrails(performance.now());
     if (this.trailsDirty) {
       this.drawTrails();
       this.trailsDirty = false;
@@ -343,33 +346,14 @@ export class Scope {
 
   private updateAircraft(W: number, H: number) {
     const z = this.zoom;
-    const rt = performance.now() - RENDER_DELAY_MS;
     this.leaderG.clear();
     let anyLeader = false;
 
     for (const t of this.tracks.values()) {
-      const { prev, curr, ac } = t;
-      let x = curr.x;
-      let y = curr.y;
-      let hdg = curr.hdg;
+      const { curr, ac } = t;
 
-      if (prev && rt <= curr.t) {
-        const span = curr.t - prev.t;
-        const k = span > 0 ? Math.min(1, Math.max(0, (rt - prev.t) / span)) : 1;
-        x = prev.x + (curr.x - prev.x) * k;
-        y = prev.y + (curr.y - prev.y) * k;
-        hdg = lerpHeading(prev.hdg, curr.hdg, k);
-      } else if (rt > curr.t) {
-        // Late frame: dead-reckon from groundSpeed (game knots) and heading. -y is north.
-        const dt = Math.min(MAX_DEAD_RECKON_S, (rt - curr.t) / 1000);
-        const d = curr.gs * GAME_KT_TO_STUDS_S * dt;
-        const r = (curr.hdg * Math.PI) / 180;
-        x = curr.x + Math.sin(r) * d;
-        y = curr.y - Math.cos(r) * d;
-      }
-
-      const sx = x * z + this.ox;
-      const sy = y * z + this.oy;
+      const sx = curr.x * z + this.ox;
+      const sy = curr.y * z + this.oy;
       const onScreen = sx > -40 && sx < W + 40 && sy > -40 && sy < H + 40;
       t.sprite.visible = onScreen;
       const selected = store.selected === t.callsign;
@@ -385,7 +369,7 @@ export class Scope {
             ? COLOR.ground
             : COLOR.target;
       t.sprite.position.set(sx, sy);
-      t.sprite.rotation = (hdg * Math.PI) / 180;
+      t.sprite.rotation = (curr.hdg * Math.PI) / 180;
       t.sprite.tint = color;
       t.sprite.scale.set(selected ? 1.3 : 1);
 
@@ -401,11 +385,21 @@ export class Scope {
 
   // ---------------------------------------------------------------- drawing
 
+  private pruneTrails(now: number) {
+    const cutoff = now - TRAIL_DURATION_MS;
+    for (const t of this.tracks.values()) {
+      while (t.trail.length && t.trail[0].time < cutoff) {
+        t.trail.shift();
+        this.trailsDirty = true;
+      }
+    }
+  }
+
   private drawTrails() {
     const g = this.trailG;
     g.clear();
     for (const t of this.tracks.values()) {
-      if (t.trail.length < 2) continue;
+      if (t.ac.isOnGround || t.trail.length < 2) continue;
       g.moveTo(t.trail[0].x, t.trail[0].y);
       for (let i = 1; i < t.trail.length; i++) g.lineTo(t.trail[i].x, t.trail[i].y);
     }
