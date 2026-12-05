@@ -93,6 +93,7 @@ export class Scope {
 
   private trailG = new Graphics();
   private leaderG = new Graphics();
+  private groundLeaderG = new Graphics();
 
   private mapSprite: Sprite;
   private mapOutlineSvg: SVGSVGElement;
@@ -201,6 +202,7 @@ export class Scope {
     this.mapWorld.addChild(this.mapSprite);
     this.trailWorld.addChild(this.trailG);
     this.labelLayer.addChild(this.leaderG);
+    this.labelLayer.addChild(this.groundLeaderG);
     app.stage.addChild(
       this.mapWorld,
       this.fixLayer,
@@ -616,8 +618,10 @@ export class Scope {
     const z = this.zoom;
     const iconScale = Math.max(z, MIN_AIRCRAFT_SIZE_PX / AIRCRAFT_LENGTH_STUDS);
     this.leaderG.clear();
+    this.groundLeaderG.clear();
     this.vectorG.clear();
     let anyLeader = false;
+    let anyGroundLeader = false;
     let anyVector = false;
 
     for (const t of this.tracks.values()) {
@@ -661,11 +665,14 @@ export class Scope {
         const labelY = sy - 28 + t.tagOffsetY;
         t.label.position.set(labelX, labelY);
         t.label.tint = color;
-        this.leaderG.moveTo(sx + 4, sy - 4).lineTo(labelX, labelY + t.label.height / 2);
-        anyLeader = true;
+        const leader = ac.isOnGround ? this.groundLeaderG : this.leaderG;
+        leader.moveTo(sx + 4, sy - 4).lineTo(labelX, labelY + t.label.height / 2);
+        if (ac.isOnGround) anyGroundLeader = true;
+        else anyLeader = true;
       }
     }
     if (anyLeader) this.leaderG.stroke({ width: 1, color: COLOR.trail, pixelLine: true });
+    if (anyGroundLeader) this.groundLeaderG.stroke({ width: 1, color: COLOR.ground, pixelLine: true });
     if (anyVector) this.vectorG.stroke({ width: 1, color: COLOR.trail, pixelLine: true });
   }
 

@@ -25,9 +25,14 @@
   ];
 
   const icao = $derived(airportSel || store.airports[0]?.icao || "");
+  const selectedAirport = $derived(store.airports.find((airport) => airport.icao === icao));
   const stationOptions = $derived.by(() =>
     store.controllers
-      .filter((station) => station.airport === icao || station.position === "CTR")
+      .filter((station) => {
+        return station.position === "CTR"
+          ? selectedAirport?.ctrControllers.includes(station.airport) === true
+          : station.airport === icao;
+      })
       .map(stationRow)
       .sort((a, b) => a.station.airport.localeCompare(b.station.airport) || a.station.position.localeCompare(b.station.position)),
   );
