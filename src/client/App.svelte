@@ -4,13 +4,14 @@
   import { startNet, stopNet, switchServer } from "./net.ts";
   import { Scope } from "./scope/Scope.ts";
   import type { MapData } from "../shared/protocol.ts";
-  import type { Bay } from "../shared/schemas.ts";
+  import type { Bay, Position } from "../shared/schemas.ts";
   import Window from "./windows/Window.svelte";
   import StripBay from "./windows/StripBay.svelte";
   import InfoPanel from "./windows/InfoPanel.svelte";
 
   let host: HTMLDivElement;
   let airportSel = $state("");
+  let stationSel = $state("");
   let settingsOpen = $state(false);
   let scopeTextSize = $state(13);
   let vectorDurationSeconds = $state(30);
@@ -24,6 +25,26 @@
   ];
 
   const icao = $derived(airportSel || store.airports[0]?.icao || "");
+  const stationOptions = $derived.by(() =>
+    store.controllers
+      .filter((station) => station.airport === icao || station.position === "CTR")
+      .map(stationRow)
+      .sort((a, b) => a.station.airport.localeCompare(b.station.airport) || a.station.position.localeCompare(b.station.position)),
+  );
+  const onlineStations = $derived.by(() =>
+    store.controllers
+      .filter((station) => station.holder)
+      .map(stationRow)
+      .sort((a, b) => a.station.airport.localeCompare(b.station.airport) || a.station.position.localeCompare(b.station.position)),
+  );
+
+  function stationRow(station: Position) {
+    return {
+      station,
+      key: `${station.airport}:${station.position}`,
+      frequency: store.airports.find((airport) => airport.icao === station.airport)?.stations[station.position] ?? "—",
+    };
+  }
 
   onMount(() => {
     let scope: Scope | undefined;
@@ -69,6 +90,12 @@
     <select bind:value={airportSel}>
       {#each store.airports as a}
         <option value={a.icao}>{a.icao}</option>
+      {/each}
+    </select>
+    <select bind:value={stationSel} aria-label="Station">
+      <option value="">Station</option>
+      {#each stationOptions as row (row.key)}
+        <option value={row.key}>{row.station.airport} {row.station.position} · {row.frequency}</option>
       {/each}
     </select>
     {#each bays as [bay, label]}
@@ -132,13 +159,37 @@
     </div>
   {/if}
 
-  {#if !store.connected}
-    <div class="banner bad">Connection to 24control server lost, reconnecting…</div>
-  {:else if store.upstream === "down"}
-    <div class="banner bad">24data upstream is down, using fallback polling. Data may be delayed.</div>
-  {:else if store.stale}
-    <div class="banner warn">Aircraft data is stale.</div>
-  {/if}
+  <div class="right-panel">
+    {#if !store.connected}
+      <div class="banner bad">Connection to 24control server lost, reconnecting…</div>
+    {:else if store.upstream === "down"}
+      <div class="banner bad">24data upstream is down, using fallback polling. Data may be delayed.</div>
+    {:else if store.stale}
+      <div class="banner warn">Aircraft data is stale.</div>
+    {/if}
+    <section class="stations" aria-label="Online stations">
+      <b>Online stations ({onlineStations.length})</b>
+      <div class="stations-scroll">
+        <table>
+          <thead>
+            <tr><th>Airport</th><th>Code</th><th>Freq</th><th>Username</th></tr>
+          </thead>
+          <tbody>
+            {#each onlineStations as row (row.key)}
+              <tr class:chosen={stationSel === row.key}>
+                <td>{row.station.airport}</td>
+                <td>{row.station.position}</td>
+                <td>{row.frequency}</td>
+                <td>{row.station.holder}</td>
+              </tr>
+            {:else}
+              <tr><td class="empty" colspan="4">No online stations</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 
   {#each store.windows as w (w.id)}
     <Window win={w}>
@@ -218,18 +269,65 @@
     font-size: 12px;
   }
   .banner {
-    position: absolute;
-    top: 8px;
-    right: 8px;
     padding: 6px 10px;
     border-radius: 4px;
     font-size: 12px;
-    z-index: 100000;
   }
   .banner.bad {
     background: #5c1f1f;
   }
   .banner.warn {
     background: #5c4a1f;
+  }
+  .right-panel {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: grid;
+    gap: 6px;
+    width: min(390px, calc(100vw - 16px));
+    pointer-events: none;
+    z-index: 100000;
+  }
+  .stations {
+    min-width: 0;
+    padding: 6px 8px;
+    background: var(--interface-primary);
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    font-size: 11px;
+    pointer-events: auto;
+  }
+  .stations > b {
+    display: block;
+    margin-bottom: 4px;
+  }
+  .stations-scroll {
+    max-height: 40vh;
+    overflow: auto;
+  }
+  .stations table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+  .stations th,
+  .stations td {
+    padding: 2px 4px;
+    border-bottom: 1px solid var(--ui-border);
+    white-space: nowrap;
+  }
+  .stations th {
+    position: sticky;
+    top: 0;
+    background: var(--interface-primary);
+    color: var(--text-secondary);
+  }
+  .stations tr.chosen {
+    background: #4a4524;
+  }
+  .stations .empty {
+    color: var(--text-secondary);
+    text-align: center;
   }
 </style>

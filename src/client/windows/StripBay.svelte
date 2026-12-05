@@ -55,102 +55,135 @@
   }
 </script>
 
-<div class="bay" role="list">
-  {#each rows as r, i (r.p.realcallsign)}
-    {@const cs = r.p.realcallsign}
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div
-      class="strip"
-      class:selected={store.selected === cs}
-      class:emergency={r.ac?.isEmergencyOccuring}
-      class:over={over === cs}
-      draggable="true"
-      role="listitem"
-      ondragstart={() => (dragging = cs)}
-      ondragover={(e) => {
-        e.preventDefault();
-        over = cs;
-      }}
-      ondragleave={() => (over = null)}
-      ondrop={() => drop(cs)}
-      ondragend={() => (dragging = over = null)}
-      onclick={() => select(cs)}
-      onkeydown={(e) => e.key === "Enter" && select(cs)}
-      ondblclick={() => bus.focus(cs)}
-      tabindex="0"
-    >
-      <div class="l1">
-        <b>{cs}</b>
-        <span class="dim">{r.p.aircraft} {r.p.flightrules}</span>
-        <span>{r.p.departing}→{r.p.arriving}</span>
-        <span>FL{r.p.flightlevel}</span>
-      </div>
-      <div class="l2 dim">
-        <span class="route">{r.p.route}</span>
-        {#if r.ac}
-          <span class="live">{r.ac.isOnGround ? "GND" : `${Math.round(r.ac.altitude)} ft`} · {Math.round(gameKtToKt(r.ac.groundSpeed))} kt</span>
-        {:else}
-          <span class="live">no contact</span>
-        {/if}
-      </div>
-      <input
-        placeholder="note"
-        maxlength="200"
-        value={r.st?.note ?? ""}
-        onclick={(e) => e.stopPropagation()}
-        onchange={(e) => saveNote(cs, i, e.currentTarget.value)}
-      />
-    </div>
-  {:else}
-    <div class="empty dim">No strips</div>
-  {/each}
+<div class="bay">
+  <table>
+    <thead>
+      <tr><th>Callsign</th><th>Aircraft</th><th>Route</th><th>FL</th><th>Live</th><th>Note</th></tr>
+    </thead>
+    <tbody>
+      {#each rows as r, i (r.p.realcallsign)}
+        {@const cs = r.p.realcallsign}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <tr
+          class:selected={store.selected === cs}
+          class:emergency={r.ac?.isEmergencyOccuring}
+          class:over={over === cs}
+          draggable="true"
+          aria-selected={store.selected === cs}
+          ondragstart={() => (dragging = cs)}
+          ondragover={(e) => {
+            e.preventDefault();
+            over = cs;
+          }}
+          ondragleave={() => (over = null)}
+          ondrop={() => drop(cs)}
+          ondragend={() => (dragging = over = null)}
+          onclick={() => select(cs)}
+          onkeydown={(e) => e.key === "Enter" && select(cs)}
+          ondblclick={() => bus.focus(cs)}
+          tabindex="0"
+        >
+          <td class="callsign"><b>{cs}</b></td>
+          <td class="aircraft" title={`${r.p.aircraft} ${r.p.flightrules}`}>{r.p.aircraft} <span class="dim">{r.p.flightrules}</span></td>
+          <td class="route" title={`${r.p.departing}→${r.p.arriving} · ${r.p.route}`}>
+            <div>{r.p.departing}→{r.p.arriving}</div>
+            <div class="dim route-text">{r.p.route}</div>
+          </td>
+          <td>FL{r.p.flightlevel}</td>
+          <td class="live">
+            {#if r.ac}
+              {r.ac.isOnGround ? "GND" : `${Math.round(r.ac.altitude)} ft`}<br />
+              {Math.round(gameKtToKt(r.ac.groundSpeed))} kt
+            {:else}
+              no contact
+            {/if}
+          </td>
+          <td>
+            <input
+              placeholder="note"
+              maxlength="200"
+              value={r.st?.note ?? ""}
+              onclick={(e) => e.stopPropagation()}
+              onchange={(e) => saveNote(cs, i, e.currentTarget.value)}
+            />
+          </td>
+        </tr>
+      {:else}
+        <tr><td class="empty dim" colspan="6">No strips</td></tr>
+      {/each}
+    </tbody>
+  </table>
 </div>
 
 <style>
   .bay {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 6px;
+    min-width: 0;
   }
-  .strip {
-    border: 1px solid var(--ui-border);
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 11px;
+  }
+  th,
+  td {
+    padding: 4px 3px;
+    border-bottom: 1px solid var(--ui-border);
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--interface-primary);
+    color: var(--text-secondary);
+    font-size: 10px;
+    font-weight: normal;
+  }
+  th:nth-child(1) { width: 17%; }
+  th:nth-child(2) { width: 16%; }
+  th:nth-child(3) { width: 25%; }
+  th:nth-child(4) { width: 9%; }
+  th:nth-child(5) { width: 15%; }
+  th:nth-child(6) { width: 18%; }
+  tbody tr {
+    border-left: 3px solid var(--arrival-tag);
     background: var(--interface-secondary);
-    border-left: 4px solid var(--arrival-tag);
-    padding: 4px 6px;
     cursor: pointer;
-    font-size: 12px;
   }
-  .strip.selected {
+  tbody tr.selected {
     border-left-color: var(--departure-tag);
     background: #242424;
   }
-  .strip.emergency {
+  tbody tr.emergency {
     border-left-color: #ff4d4d;
     background: #3a1c1c;
   }
-  .strip.over {
+  tbody tr.over td {
     border-top: 2px solid var(--arrival-tag);
   }
-  .l1,
-  .l2 {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .live {
-    margin-left: auto;
+  .callsign {
+    white-space: nowrap;
   }
   .route {
+    white-space: nowrap;
+  }
+  .route-text {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .aircraft,
+  .live {
     white-space: nowrap;
-    max-width: 55%;
   }
   input {
     width: 100%;
-    margin-top: 3px;
     box-sizing: border-box;
+    min-width: 0;
+    padding: 2px;
+    font-size: 10px;
   }
   .empty {
     padding: 12px;
