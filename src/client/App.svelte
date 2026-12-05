@@ -10,6 +10,47 @@
   import InfoPanel from "./windows/InfoPanel.svelte";
   import TimerPanel from "./TimerPanel.svelte";
 
+  const LS_SETTINGS = "24control.settings";
+  const SETTING_DEFAULTS = { scopeTextSize: 13, islandOutlineWidth: 1, vectorDurationSeconds: 30, historyDurationSeconds: 30 };
+  const SETTING_RANGES: Record<keyof typeof SETTING_DEFAULTS, [number, number]> = {
+    scopeTextSize: [8, 24],
+    islandOutlineWidth: [0.5, 2],
+    vectorDurationSeconds: [10, 60],
+    historyDurationSeconds: [10, 60],
+  };
+
+  /** Read saved settings from this device, ignoring anything missing or out of range. */
+  function loadSettings(): typeof SETTING_DEFAULTS {
+    const settings = { ...SETTING_DEFAULTS };
+    try {
+      const raw = localStorage.getItem(LS_SETTINGS);
+      const saved: unknown = raw ? JSON.parse(raw) : null;
+      if (typeof saved === "object" && saved !== null) {
+        for (const key of Object.keys(SETTING_DEFAULTS) as (keyof typeof SETTING_DEFAULTS)[]) {
+          const value = (saved as Record<string, unknown>)[key];
+          const [min, max] = SETTING_RANGES[key];
+          if (typeof value === "number" && Number.isFinite(value) && value >= min && value <= max) settings[key] = value;
+        }
+      }
+    } catch (error) {
+      console.error("Failed to load saved settings", error);
+    }
+    return settings;
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(
+        LS_SETTINGS,
+        JSON.stringify({ scopeTextSize, islandOutlineWidth, vectorDurationSeconds, historyDurationSeconds }),
+      );
+    } catch {
+      /* storage full or unavailable */
+    }
+  }
+
+  const savedSettings = loadSettings();
+
   const APP_VERSION = __APP_VERSION__;
   let host: HTMLDivElement;
   let airportSel = $state("");
@@ -17,10 +58,10 @@
   let setupOpen = $state(true);
   let settingsOpen = $state(false);
   let updateAvailable = $state(false);
-  let scopeTextSize = $state(13);
-  let islandOutlineWidth = $state(1);
-  let vectorDurationSeconds = $state(30);
-  let historyDurationSeconds = $state(30);
+  let scopeTextSize = $state(savedSettings.scopeTextSize);
+  let islandOutlineWidth = $state(savedSettings.islandOutlineWidth);
+  let vectorDurationSeconds = $state(savedSettings.vectorDurationSeconds);
+  let historyDurationSeconds = $state(savedSettings.historyDurationSeconds);
   let activeScope: Scope | undefined;
   let onlineStationsElement: HTMLElement;
 
@@ -247,6 +288,7 @@
         oninput={(event) => {
           scopeTextSize = Number(event.currentTarget.value);
           activeScope?.setTextSize(scopeTextSize);
+          saveSettings();
         }}
       />
       <label for="island-outline-width">
@@ -263,6 +305,7 @@
         oninput={(event) => {
           islandOutlineWidth = Number(event.currentTarget.value);
           activeScope?.setIslandOutlineWidth(islandOutlineWidth);
+          saveSettings();
         }}
       />
       <label for="scope-vector-duration">
@@ -279,6 +322,7 @@
         oninput={(event) => {
           vectorDurationSeconds = Number(event.currentTarget.value);
           activeScope?.setVectorDuration(vectorDurationSeconds);
+          saveSettings();
         }}
       />
       <label for="scope-history-duration">
@@ -295,6 +339,7 @@
         oninput={(event) => {
           historyDurationSeconds = Number(event.currentTarget.value);
           activeScope?.setHistoryDuration(historyDurationSeconds);
+          saveSettings();
         }}
       />
     </div>
