@@ -8,6 +8,7 @@
   import Window from "./windows/Window.svelte";
   import StripBay from "./windows/StripBay.svelte";
   import InfoPanel from "./windows/InfoPanel.svelte";
+  import TimerPanel from "./TimerPanel.svelte";
 
   const APP_VERSION = __APP_VERSION__;
   let host: HTMLDivElement;
@@ -247,6 +248,7 @@
         </table>
       </div>
     </section>
+    <TimerPanel />
   </div>
 
   {#each store.windows as w (w.id)}
