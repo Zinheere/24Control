@@ -240,6 +240,7 @@
     bottom: 8px;
     color: var(--text-secondary);
     font-size: 10px;
+    font-variant-numeric: tabular-nums;
     line-height: 1;
     z-index: 100000;
   }

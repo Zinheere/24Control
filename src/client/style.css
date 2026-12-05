@@ -1,7 +1,9 @@
 :root {
   color-scheme: dark;
-  font-family: "JetBrains Mono", Consolas, "Courier New", monospace;
+  font-family: "JetBrains Mono Variable", "JetBrains Mono", monospace;
   font-size: 13px;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
   --radar-background: #192229;
   --radar-primary: #a6a6a6;
   --radar-secondary: #ffdd00;
