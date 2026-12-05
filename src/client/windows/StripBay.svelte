@@ -29,6 +29,8 @@
 
   const rows = $derived.by(() => {
     const out = [];
+    // A merged (CTR) enroute bay can see one aircraft near several airports; list it once.
+    const seenEnroute = new Set<string>();
     for (const [airportOrder, airportCode] of airportCodes.entries()) {
       const airport = airportsByCode.get(airportCode);
       for (const rec of Object.values(store.plans)) {
@@ -37,8 +39,20 @@
         let bay: Bay | null = null;
         if (p.departing === airportCode) bay = "dep";
         else if (p.arriving === airportCode) bay = "arr";
-        else if (ac && airport && distanceNM(ac.position, { x: airport.x, y: airport.y }) <= ENROUTE_RANGE_NM) bay = "enr";
+        else if (
+          !airportCodes.includes(p.departing) &&
+          !airportCodes.includes(p.arriving) &&
+          ac &&
+          airport &&
+          distanceNM(ac.position, { x: airport.x, y: airport.y }) <= ENROUTE_RANGE_NM
+        ) {
+          bay = "enr";
+        }
         if (bay !== win.bay) continue;
+        if (bay === "enr") {
+          if (seenEnroute.has(p.realcallsign)) continue;
+          seenEnroute.add(p.realcallsign);
+        }
         const st = store.strips[stripKey(p.realcallsign, airportCode)];
         out.push({ rec, p, ac, st, airport: airportCode, airportOrder, order: st?.position ?? Number.MAX_SAFE_INTEGER });
       }
@@ -174,11 +188,12 @@
 <style>
   .bay {
     min-width: 0;
-    width: max-content;
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
   }
+  /* Fixed width = sum of the column widths below (no percentage/max-content cycle). */
   table {
-    width: 100%;
-    min-width: 900px;
+    width: 928px;
     border-collapse: collapse;
     table-layout: fixed;
     font-size: 11px;

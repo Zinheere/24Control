@@ -42,6 +42,12 @@
     ["dep", "DEP"],
     ["arr", "ARR"],
   ];
+  const ctrBays: [Bay, string][] = [...bays, ["enr", "ENR"]];
+
+  /** Enroute bays are only for CTR positions. */
+  function baysFor(position: string): [Bay, string][] {
+    return position === "CTR" ? ctrBays : bays;
+  }
 
   const icao = $derived(airportSel || store.airports[0]?.icao || "");
   const selectedAirport = $derived(store.airports.find((airport) => airport.icao === icao));
@@ -95,7 +101,7 @@
     const gap = 12;
     const left = 12;
     const top = 64;
-    for (const [bay] of bays) {
+    for (const [bay] of baysFor(row.station.position)) {
       store.openWindow("strips", icao, bay, mergedAirports);
     }
     const stripWindows = store.windows.filter((item) => item.kind === "strips");
@@ -177,7 +183,7 @@
   <div class="toolbar">
     <b class="brand">24Control</b>
     {#if selectedStation}
-      {#each bays as [bay, label]}
+      {#each baysFor(selectedStation.station.position) as [bay, label]}
         <button disabled={!icao} onclick={() => openStationBay(bay)}>{label}</button>
       {/each}
     {/if}
