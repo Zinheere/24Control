@@ -1,12 +1,27 @@
-import { Application, BitmapText, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Application, Assets, BitmapFont, BitmapText, Container, Graphics, Sprite, Texture } from "pixi.js";
 import type { AircraftItem, Airport, Fix } from "../../shared/schemas.ts";
-import { gameKtToKt } from "../../shared/units.ts";
+import { FT_PER_STUD, GAME_KT_TO_STUDS_S, gameKtToKt } from "../../shared/units.ts";
 import { bus, store } from "../store.svelte.ts";
 import type { AirportBounds } from "../../shared/schemas.ts";
 
-const TRAIL_DURATION_MS = 60_000;
 const MIN_ZOOM = 0.002; // px per stud
 const MAX_ZOOM = 2;
+const AIRCRAFT_LENGTH_STUDS = 130 / FT_PER_STUD;
+const AIRCRAFT_WINGSPAN_STUDS = 110 / FT_PER_STUD;
+const MIN_AIRCRAFT_SIZE_PX = 20;
+const SCOPE_FONT = "24ControlScope";
+const DEFAULT_SCOPE_TEXT_SIZE = 13;
+const MIN_SCOPE_TEXT_SIZE = 8;
+const MAX_SCOPE_TEXT_SIZE = 24;
+const FIX_TEXT_REFERENCE_ZOOM = 0.02;
+const MIN_FIX_TEXT_ZOOM_SCALE = 0.6;
+const DEFAULT_VECTOR_DURATION_SECONDS = 30;
+const MIN_VECTOR_DURATION_SECONDS = 10;
+const MAX_VECTOR_DURATION_SECONDS = 60;
+const DEFAULT_HISTORY_DURATION_SECONDS = 30;
+const MIN_HISTORY_DURATION_SECONDS = 10;
+const MAX_HISTORY_DURATION_SECONDS = 60;
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 const COLOR = {
   bg: 0x192229,
@@ -38,6 +53,8 @@ interface Track {
   sprite: Sprite;
   label: BitmapText;
   labelText: string;
+  tagOffsetX: number;
+  tagOffsetY: number;
   trail: TrailPoint[];
   seen: boolean;
 }
@@ -50,10 +67,10 @@ interface FixItem {
   text: BitmapText;
 }
 
-const LABEL_STYLE = { fontFamily: '"JetBrains Mono", Consolas, "Courier New", monospace', fontSize: 11, fill: 0xeeeeee } as const;
+const LABEL_STYLE = { fontFamily: SCOPE_FONT, fontSize: DEFAULT_SCOPE_TEXT_SIZE, fill: 0xffffff, lineHeight: 16 } as const;
 
 function mkText(text: string, tint: number): BitmapText {
-  const t = new BitmapText({ text, style: LABEL_STYLE });
+  const t = new BitmapText({ text, style: LABEL_STYLE, roundPixels: true });
   t.tint = tint;
   return t;
 }
@@ -63,8 +80,10 @@ export class Scope {
   private host: HTMLElement;
 
   // Layers, bottom to top. `trailWorld` uses the pan/zoom transform; the rest are screen space.
+  private mapWorld = new Container();
   private fixLayer = new Container();
   private trailWorld = new Container();
+  private vectorG = new Graphics();
   private aircraftLayer = new Container();
   private labelLayer = new Container();
   private toolLayer = new Container();
@@ -72,6 +91,13 @@ export class Scope {
   private trailG = new Graphics();
   private leaderG = new Graphics();
 
+  private mapSprite: Sprite;
+  private mapOutlineSvg: SVGSVGElement;
+  private mapOutlineTransform: SVGGElement;
+  private mapViewBox: { x: number; y: number; width: number; height: number };
+  private mapBounds?: AirportBounds;
+  private lastOutlineViewport = "";
+  private lastOutlineTransform = "";
   private diamondTex: Texture;
   private planeTex: Texture;
 
@@ -82,25 +108,101 @@ export class Scope {
   private zoom = 0.05;
   private ox = 0;
   private oy = 0;
+  private textScale = 1;
+  private fixTextScale = 1;
+  private vectorDurationSeconds = DEFAULT_VECTOR_DURATION_SECONDS;
+  private historyDurationSeconds = DEFAULT_HISTORY_DURATION_SECONDS;
+  private trailDrawZoom = -1;
   private trailsDirty = false;
   private viewInitialised = false;
 
   private cleanup: (() => void)[] = [];
 
-  private constructor(app: Application, host: HTMLElement) {
+  private constructor(app: Application, host: HTMLElement, mapTexture: Texture, mapSvg: string) {
     this.app = app;
     this.host = host;
 
-    const plane = new Graphics().poly([0, -7, 5, 6, 0, 3, -5, 6]).fill(0xffffff);
+    const source = new DOMParser().parseFromString(mapSvg, "image/svg+xml");
+    const parseError = source.querySelector("parsererror");
+    if (parseError) throw new Error(`Failed to parse scope map SVG: ${parseError.textContent ?? "invalid SVG"}`);
+    const sourceRoot = source.documentElement;
+    const viewBox = sourceRoot.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+    if (
+      sourceRoot.localName !== "svg"
+      || !viewBox
+      || viewBox.length !== 4
+      || !viewBox.every(Number.isFinite)
+      || viewBox[2] <= 0
+      || viewBox[3] <= 0
+    ) {
+      throw new Error("Scope map SVG has an invalid viewBox");
+    }
+    this.mapViewBox = { x: viewBox[0], y: viewBox[1], width: viewBox[2], height: viewBox[3] };
+    this.mapOutlineSvg = document.createElementNS(SVG_NS, "svg");
+    this.mapOutlineSvg.setAttribute("aria-hidden", "true");
+    this.mapOutlineSvg.style.position = "absolute";
+    this.mapOutlineSvg.style.inset = "0";
+    this.mapOutlineSvg.style.width = "100%";
+    this.mapOutlineSvg.style.height = "100%";
+    this.mapOutlineSvg.style.overflow = "hidden";
+    this.mapOutlineSvg.style.pointerEvents = "none";
+    this.mapOutlineSvg.style.zIndex = "1";
+    this.mapOutlineTransform = document.createElementNS(SVG_NS, "g");
+    for (const child of Array.from(sourceRoot.children)) {
+      const clonedChild = child.cloneNode(true);
+      if (!(clonedChild instanceof SVGElement)) continue;
+      for (const path of clonedChild.querySelectorAll("path")) {
+        path.removeAttribute("style");
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", "#ffdd00");
+        path.setAttribute("stroke-width", "1");
+        path.setAttribute("stroke-linejoin", "round");
+        path.setAttribute("vector-effect", "non-scaling-stroke");
+      }
+      this.mapOutlineTransform.appendChild(clonedChild);
+    }
+    this.mapOutlineSvg.appendChild(this.mapOutlineTransform);
+    host.appendChild(this.mapOutlineSvg);
+
+    const halfLength = AIRCRAFT_LENGTH_STUDS / 2;
+    const halfWingspan = AIRCRAFT_WINGSPAN_STUDS / 2;
+    const plane = new Graphics()
+      .poly([
+        0, -halfLength,
+        2, -halfLength * 0.84,
+        3, -halfLength * 0.3,
+        4, -halfLength * 0.18,
+        halfWingspan, -halfLength * 0.02,
+        halfWingspan, halfLength * 0.1,
+        4, halfLength * 0.04,
+        3, halfLength * 0.62,
+        10, halfLength * 0.82,
+        10, halfLength * 0.95,
+        0, halfLength * 0.86,
+        -10, halfLength * 0.95,
+        -10, halfLength * 0.82,
+        -3, halfLength * 0.62,
+        -4, halfLength * 0.04,
+        -halfWingspan, halfLength * 0.1,
+        -halfWingspan, -halfLength * 0.02,
+        -4, -halfLength * 0.18,
+        -3, -halfLength * 0.3,
+        -2, -halfLength * 0.84,
+      ])
+      .fill(0xffffff);
     this.planeTex = app.renderer.generateTexture(plane);
-    const diamond = new Graphics().poly([0, -4, 4, 0, 0, 4, -4, 0]).stroke({ width: 1, color: 0xffffff });
+    const diamond = new Graphics().poly([0, -5, 5, 0, 0, 5, -5, 0]).stroke({ width: 1, color: 0xffffff });
     this.diamondTex = app.renderer.generateTexture(diamond);
 
+    this.mapSprite = new Sprite(mapTexture);
+    this.mapWorld.addChild(this.mapSprite);
     this.trailWorld.addChild(this.trailG);
     this.labelLayer.addChild(this.leaderG);
     app.stage.addChild(
+      this.mapWorld,
       this.fixLayer,
       this.trailWorld,
+      this.vectorG,
       this.aircraftLayer,
       this.labelLayer,
       this.toolLayer,
@@ -108,6 +210,10 @@ export class Scope {
   }
 
   static async create(host: HTMLElement): Promise<Scope> {
+    const mapUrl = new URL("../world-map.svg", import.meta.url).href;
+    const [mapTexture, mapResponse] = await Promise.all([Assets.load<Texture>(mapUrl), fetch(mapUrl)]);
+    if (!mapResponse.ok) throw new Error(`Failed to load scope map SVG: ${mapResponse.status}`);
+    const mapSvg = await mapResponse.text();
     const app = new Application();
     await app.init({
       resizeTo: host,
@@ -116,8 +222,21 @@ export class Scope {
       resolution: window.devicePixelRatio || 1,
       autoDensity: true,
     });
+    BitmapFont.install({
+      name: SCOPE_FONT,
+      style: {
+        fontFamily: '"JetBrains Mono", Consolas, "Courier New", monospace',
+        fontSize: LABEL_STYLE.fontSize,
+        fontWeight: "500",
+        fill: 0xffffff,
+      },
+      chars: [[" ", "~"]],
+      resolution: Math.max(2, window.devicePixelRatio || 1),
+      padding: 4,
+      dynamicFill: true,
+    });
     host.appendChild(app.canvas);
-    const scope = new Scope(app, host);
+    const scope = new Scope(app, host, mapTexture, mapSvg);
     scope.bindInput();
     app.ticker.add(() => scope.frame());
     bus.focus = (cs) => scope.focus(cs);
@@ -126,12 +245,17 @@ export class Scope {
 
   destroy() {
     for (const fn of this.cleanup) fn();
+    this.mapOutlineSvg.remove();
     this.app.destroy(true, { children: true });
   }
 
   // ---------------------------------------------------------------- data in
 
   setMap(airports: Airport[], fixes: Fix[], bounds: AirportBounds) {
+    this.mapBounds = bounds;
+    this.mapSprite.position.set(bounds.xMin, bounds.yMin);
+    this.mapSprite.width = bounds.xMax - bounds.xMin;
+    this.mapSprite.height = bounds.yMax - bounds.yMin;
     for (const f of this.fixItems) {
       f.sprite?.destroy();
       f.text.destroy();
@@ -141,7 +265,7 @@ export class Scope {
       const sprite = new Sprite(this.diamondTex);
       sprite.anchor.set(0.5);
       sprite.tint = COLOR.fix;
-      const text = mkText(f.id, COLOR.fix);
+      const text = this.createText(f.id, COLOR.fix, this.currentFixTextScale());
       this.fixLayer.addChild(sprite, text);
       this.fixItems.push({ x: f.x, y: f.y, type: f.type, sprite, text });
     }
@@ -149,7 +273,7 @@ export class Scope {
       const sprite = new Sprite(this.diamondTex);
       sprite.anchor.set(0.5);
       sprite.tint = COLOR.runway;
-      const text = mkText(a.icao, COLOR.runway);
+      const text = this.createText(a.icao, COLOR.runway, this.currentFixTextScale());
       this.fixLayer.addChild(sprite, text);
       this.fixItems.push({ x: a.x, y: a.y, type: "apt", sprite, text });
     }
@@ -160,6 +284,46 @@ export class Scope {
       const zoom = Math.min(this.app.screen.width / spanX, this.app.screen.height / spanY) * 0.9;
       this.centerOn((bounds.xMin + bounds.xMax) / 2, (bounds.yMin + bounds.yMax) / 2, zoom);
     }
+  }
+
+  setTextSize(size: number) {
+    const safeSize = Number.isFinite(size) ? size : DEFAULT_SCOPE_TEXT_SIZE;
+    this.textScale = Math.min(MAX_SCOPE_TEXT_SIZE, Math.max(MIN_SCOPE_TEXT_SIZE, safeSize)) / DEFAULT_SCOPE_TEXT_SIZE;
+    for (const t of this.tracks.values()) t.label.scale.set(this.textScale);
+    this.updateFixTextScale();
+  }
+
+  setVectorDuration(seconds: number) {
+    const safeSeconds = Number.isFinite(seconds) ? seconds : DEFAULT_VECTOR_DURATION_SECONDS;
+    this.vectorDurationSeconds = Math.min(MAX_VECTOR_DURATION_SECONDS, Math.max(MIN_VECTOR_DURATION_SECONDS, safeSeconds));
+  }
+
+  setHistoryDuration(seconds: number) {
+    const safeSeconds = Number.isFinite(seconds) ? seconds : DEFAULT_HISTORY_DURATION_SECONDS;
+    this.historyDurationSeconds = Math.min(
+      MAX_HISTORY_DURATION_SECONDS,
+      Math.max(MIN_HISTORY_DURATION_SECONDS, safeSeconds),
+    );
+    this.pruneTrails(performance.now());
+    this.trailsDirty = true;
+  }
+
+  private currentFixTextScale() {
+    const zoomScale = Math.max(MIN_FIX_TEXT_ZOOM_SCALE, Math.min(1, Math.sqrt(this.zoom / FIX_TEXT_REFERENCE_ZOOM)));
+    return this.textScale * zoomScale;
+  }
+
+  private updateFixTextScale() {
+    const scale = this.currentFixTextScale();
+    if (scale === this.fixTextScale) return;
+    this.fixTextScale = scale;
+    for (const f of this.fixItems) f.text.scale.set(scale);
+  }
+
+  private createText(text: string, tint: number, scale = this.textScale) {
+    const label = mkText(text, tint);
+    label.scale.set(scale);
+    return label;
   }
 
   reset() {
@@ -179,10 +343,21 @@ export class Scope {
       if (!tr) {
         const sprite = new Sprite(this.planeTex);
         sprite.anchor.set(0.5);
-        const label = mkText(ac.callsign, COLOR.target);
+        const label = this.createText(ac.callsign, COLOR.target);
         this.aircraftLayer.addChild(sprite);
         this.labelLayer.addChild(label);
-        tr = { callsign: ac.callsign, curr: snap, ac, sprite, label, labelText: "", trail: [], seen: true };
+        tr = {
+          callsign: ac.callsign,
+          curr: snap,
+          ac,
+          sprite,
+          label,
+          labelText: "",
+          tagOffsetX: 0,
+          tagOffsetY: 0,
+          trail: [],
+          seen: true,
+        };
         this.tracks.set(ac.callsign, tr);
       } else {
         tr.curr = snap;
@@ -240,11 +415,22 @@ export class Scope {
   private bindInput() {
     const canvas = this.app.canvas;
     let dragging = false;
+    let draggedLabel: Track | null = null;
     let moved = 0;
     let lx = 0;
     let ly = 0;
 
     const down = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const label = this.labelAt(e.clientX, e.clientY);
+      if (label) {
+        draggedLabel = label;
+        moved = 0;
+        lx = e.clientX;
+        ly = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       dragging = true;
       moved = 0;
       lx = e.clientX;
@@ -252,6 +438,17 @@ export class Scope {
       canvas.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
+      if (draggedLabel) {
+        if (this.tracks.get(draggedLabel.callsign) !== draggedLabel) {
+          draggedLabel = null;
+          return;
+        }
+        draggedLabel.tagOffsetX += e.clientX - lx;
+        draggedLabel.tagOffsetY += e.clientY - ly;
+        lx = e.clientX;
+        ly = e.clientY;
+        return;
+      }
       if (!dragging) return;
       const dx = e.clientX - lx;
       const dy = e.clientY - ly;
@@ -262,9 +459,24 @@ export class Scope {
       ly = e.clientY;
     };
     const up = (e: PointerEvent) => {
+      if (draggedLabel) {
+        draggedLabel = null;
+        return;
+      }
       if (!dragging) return;
       dragging = false;
       if (moved < 4) this.pick(e.clientX, e.clientY);
+    };
+    const cancel = () => {
+      dragging = false;
+      draggedLabel = null;
+    };
+    const contextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      const label = this.labelAt(e.clientX, e.clientY);
+      if (!label) return;
+      label.tagOffsetX = 0;
+      label.tagOffsetY = 0;
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -281,13 +493,37 @@ export class Scope {
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", cancel);
     canvas.addEventListener("wheel", wheel, { passive: false });
+    canvas.addEventListener("contextmenu", contextMenu);
     this.cleanup.push(() => {
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("wheel", wheel);
+      canvas.removeEventListener("contextmenu", contextMenu);
     });
+  }
+
+  private labelAt(clientX: number, clientY: number) {
+    const rect = this.app.canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    for (const track of Array.from(this.tracks.values()).reverse()) {
+      if (!track.label.visible) continue;
+      const bounds = track.label.getBounds();
+      const padding = 6;
+      if (
+        x >= bounds.minX - padding
+        && x <= bounds.maxX + padding
+        && y >= bounds.minY - padding
+        && y <= bounds.maxY + padding
+      ) {
+        return track;
+      }
+    }
+    return null;
   }
 
   /** Nearest target within 14px wins; clicking empty space deselects. */
@@ -315,8 +551,16 @@ export class Scope {
     const W = this.app.screen.width;
     const H = this.app.screen.height;
 
+    this.mapWorld.position.set(this.ox, this.oy);
+    this.mapWorld.scale.set(z);
+    this.updateMapOutline(W, H, z);
     this.trailWorld.position.set(this.ox, this.oy);
     this.trailWorld.scale.set(z);
+    this.updateFixTextScale();
+    if (z !== this.trailDrawZoom) {
+      this.trailDrawZoom = z;
+      this.trailsDirty = true;
+    }
 
     this.pruneTrails(performance.now());
     if (this.trailsDirty) {
@@ -328,14 +572,31 @@ export class Scope {
     this.updateAircraft(W, H);
   }
 
+  private updateMapOutline(width: number, height: number, zoom: number) {
+    const viewport = `0 0 ${width} ${height}`;
+    if (viewport !== this.lastOutlineViewport) {
+      this.mapOutlineSvg.setAttribute("viewBox", viewport);
+      this.lastOutlineViewport = viewport;
+    }
+    const bounds = this.mapBounds;
+    if (!bounds) return;
+    const scaleX = ((bounds.xMax - bounds.xMin) / this.mapViewBox.width) * zoom;
+    const scaleY = ((bounds.yMax - bounds.yMin) / this.mapViewBox.height) * zoom;
+    const translateX = bounds.xMin * zoom + this.ox - this.mapViewBox.x * scaleX;
+    const translateY = bounds.yMin * zoom + this.oy - this.mapViewBox.y * scaleY;
+    const transform = `matrix(${scaleX} 0 0 ${scaleY} ${translateX} ${translateY})`;
+    if (transform !== this.lastOutlineTransform) {
+      this.mapOutlineTransform.setAttribute("transform", transform);
+      this.lastOutlineTransform = transform;
+    }
+  }
+
   private updateFixes(W: number, H: number) {
     const z = this.zoom;
     for (const f of this.fixItems) {
       const sx = f.x * z + this.ox;
       const sy = f.y * z + this.oy;
-      // Declutter by zoom: VORs and airports first, then fixes/NDBs.
-      const minZ = f.type === "apt" || f.type === "vor" ? 0.004 : 0.015;
-      const vis = z >= minZ && sx > -60 && sx < W + 60 && sy > -20 && sy < H + 20;
+      const vis = sx > -60 && sx < W + 60 && sy > -20 && sy < H + 20;
       f.text.visible = vis;
       if (f.sprite) f.sprite.visible = vis;
       if (!vis) continue;
@@ -346,15 +607,20 @@ export class Scope {
 
   private updateAircraft(W: number, H: number) {
     const z = this.zoom;
+    const iconScale = Math.max(z, MIN_AIRCRAFT_SIZE_PX / AIRCRAFT_LENGTH_STUDS);
     this.leaderG.clear();
+    this.vectorG.clear();
     let anyLeader = false;
+    let anyVector = false;
 
     for (const t of this.tracks.values()) {
       const { curr, ac } = t;
 
       const sx = curr.x * z + this.ox;
       const sy = curr.y * z + this.oy;
-      const onScreen = sx > -40 && sx < W + 40 && sy > -40 && sy < H + 40;
+      const iconRadius = Math.max(AIRCRAFT_LENGTH_STUDS, AIRCRAFT_WINGSPAN_STUDS) * iconScale / 2;
+      const onScreen = sx > -40 - iconRadius && sx < W + 40 + iconRadius
+        && sy > -40 - iconRadius && sy < H + 40 + iconRadius;
       t.sprite.visible = onScreen;
       const selected = store.selected === t.callsign;
       const showLabel = onScreen && (selected || !ac.isOnGround || z >= 0.02);
@@ -371,22 +637,35 @@ export class Scope {
       t.sprite.position.set(sx, sy);
       t.sprite.rotation = (curr.hdg * Math.PI) / 180;
       t.sprite.tint = color;
-      t.sprite.scale.set(selected ? 1.3 : 1);
+      t.sprite.scale.set(iconScale);
+
+      if (!ac.isOnGround && Number.isFinite(ac.groundSpeed) && ac.groundSpeed > 0) {
+        const distance = ac.groundSpeed * GAME_KT_TO_STUDS_S * this.vectorDurationSeconds;
+        const heading = (curr.hdg * Math.PI) / 180;
+        this.vectorG.moveTo(sx, sy).lineTo(
+          sx + Math.sin(heading) * distance * z,
+          sy - Math.cos(heading) * distance * z,
+        );
+        anyVector = true;
+      }
 
       if (showLabel) {
-        t.label.position.set(sx + 16, sy - 28);
+        const labelX = sx + 16 + t.tagOffsetX;
+        const labelY = sy - 28 + t.tagOffsetY;
+        t.label.position.set(labelX, labelY);
         t.label.tint = color;
-        this.leaderG.moveTo(sx + 4, sy - 4).lineTo(sx + 14, sy - 14);
+        this.leaderG.moveTo(sx + 4, sy - 4).lineTo(labelX, labelY + t.label.height / 2);
         anyLeader = true;
       }
     }
     if (anyLeader) this.leaderG.stroke({ width: 1, color: COLOR.trail, pixelLine: true });
+    if (anyVector) this.vectorG.stroke({ width: 1, color: COLOR.trail, pixelLine: true });
   }
 
   // ---------------------------------------------------------------- drawing
 
   private pruneTrails(now: number) {
-    const cutoff = now - TRAIL_DURATION_MS;
+    const cutoff = now - this.historyDurationSeconds * 1000;
     for (const t of this.tracks.values()) {
       while (t.trail.length && t.trail[0].time < cutoff) {
         t.trail.shift();
@@ -398,11 +677,16 @@ export class Scope {
   private drawTrails() {
     const g = this.trailG;
     g.clear();
+    const radius = 1.5 / this.zoom;
+    let hasDots = false;
     for (const t of this.tracks.values()) {
-      if (t.ac.isOnGround || t.trail.length < 2) continue;
-      g.moveTo(t.trail[0].x, t.trail[0].y);
-      for (let i = 1; i < t.trail.length; i++) g.lineTo(t.trail[i].x, t.trail[i].y);
+      if (t.ac.isOnGround) continue;
+      for (let i = 0; i < t.trail.length; i += 2) {
+        const point = t.trail[i];
+        g.circle(point.x, point.y, radius);
+        hasDots = true;
+      }
     }
-    g.stroke({ width: 1, color: COLOR.trail, pixelLine: true });
+    if (hasDots) g.fill(COLOR.trail);
   }
 }

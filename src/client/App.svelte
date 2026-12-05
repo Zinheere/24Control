@@ -11,6 +11,11 @@
 
   let host: HTMLDivElement;
   let airportSel = $state("");
+  let settingsOpen = $state(false);
+  let scopeTextSize = $state(13);
+  let vectorDurationSeconds = $state(30);
+  let historyDurationSeconds = $state(30);
+  let activeScope: Scope | undefined;
 
   const bays: [Bay, string][] = [
     ["dep", "DEP"],
@@ -27,6 +32,10 @@
     (async () => {
       scope = await Scope.create(host);
       if (dead) return scope.destroy();
+      activeScope = scope;
+      scope.setTextSize(scopeTextSize);
+      scope.setVectorDuration(vectorDurationSeconds);
+      scope.setHistoryDuration(historyDurationSeconds);
       try {
         const res = await fetch("/api/map");
         const map = (await res.json()) as MapData;
@@ -42,6 +51,7 @@
     return () => {
       dead = true;
       stopNet();
+      if (activeScope === scope) activeScope = undefined;
       scope?.destroy();
     };
   });
@@ -51,7 +61,7 @@
 
 <div class="overlay">
   <div class="toolbar">
-    <b class="brand">24control</b>
+    <b class="brand">24Control</b>
     <div class="seg">
       <button class:on={store.server === "main"} onclick={() => switchServer("main")}>Main</button>
       <button class:on={store.server === "event"} onclick={() => switchServer("event")}>Event</button>
@@ -65,8 +75,62 @@
       <button disabled={!icao} onclick={() => store.openWindow("strips", icao, bay)}>{label}</button>
     {/each}
     <button onclick={() => store.openWindow("info")}>Info</button>
+    <button aria-expanded={settingsOpen} aria-controls="scope-settings" onclick={() => (settingsOpen = !settingsOpen)}>Settings</button>
     <span class="count">{store.acft.length} ac</span>
   </div>
+
+  {#if settingsOpen}
+    <div class="settings" id="scope-settings" role="dialog" aria-label="Scope settings">
+      <label for="scope-text-size">
+        <span>Scope text size</span>
+        <output>{scopeTextSize}px</output>
+      </label>
+      <input
+        id="scope-text-size"
+        type="range"
+        min="8"
+        max="24"
+        step="1"
+        value={scopeTextSize}
+        oninput={(event) => {
+          scopeTextSize = Number(event.currentTarget.value);
+          activeScope?.setTextSize(scopeTextSize);
+        }}
+      />
+      <label for="scope-vector-duration">
+        <span>Vector duration</span>
+        <output>{vectorDurationSeconds}s</output>
+      </label>
+      <input
+        id="scope-vector-duration"
+        type="range"
+        min="10"
+        max="60"
+        step="1"
+        value={vectorDurationSeconds}
+        oninput={(event) => {
+          vectorDurationSeconds = Number(event.currentTarget.value);
+          activeScope?.setVectorDuration(vectorDurationSeconds);
+        }}
+      />
+      <label for="scope-history-duration">
+        <span>History duration</span>
+        <output>{historyDurationSeconds}s</output>
+      </label>
+      <input
+        id="scope-history-duration"
+        type="range"
+        min="10"
+        max="60"
+        step="1"
+        value={historyDurationSeconds}
+        oninput={(event) => {
+          historyDurationSeconds = Number(event.currentTarget.value);
+          activeScope?.setHistoryDuration(historyDurationSeconds);
+        }}
+      />
+    </div>
+  {/if}
 
   {#if !store.connected}
     <div class="banner bad">Connection to 24control server lost, reconnecting…</div>
@@ -114,6 +178,34 @@
   .brand {
     margin-right: 4px;
     color: var(--text-primary);
+  }
+  .settings {
+    position: absolute;
+    top: 52px;
+    left: 8px;
+    display: grid;
+    gap: 8px;
+    width: 220px;
+    padding: 10px 12px;
+    background: var(--interface-primary);
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    pointer-events: auto;
+    z-index: 100000;
+  }
+  .settings label {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-primary);
+  }
+  .settings output {
+    color: var(--text-secondary);
+  }
+  .settings input[type="range"] {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--departure-tag);
   }
   .seg {
     display: flex;
