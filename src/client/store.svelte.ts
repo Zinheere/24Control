@@ -24,7 +24,7 @@ const BAY_LABEL: Record<Bay, string> = { dep: "Departures", arr: "Arrivals", enr
 
 /** One small reactive store. Window layouts persist only until the next page load; strips sync via the server. */
 class Store {
-  server = $state<Server>(localStorage.getItem(LS_SERVER) === "event" ? "event" : "main");
+  server = $state<Server>("main");
   connected = $state(false);
   upstream = $state<"up" | "down">("down");
   stale = $state(false);
@@ -99,7 +99,7 @@ class Store {
       x: 20 + (n % 8) * 28,
       y: 70 + (n % 8) * 28,
       w: kind === "strips" ? 420 : 320,
-      h: kind === "info" ? 360 : kind === "timer" ? 132 : 300,
+      h: kind === "info" ? 360 : kind === "timer" ? 124 : 300,
       minimized: false,
       z: ++this.zTop,
     });

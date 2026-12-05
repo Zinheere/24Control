@@ -37,6 +37,7 @@ Open http://localhost:5173 (dev) or http://localhost:3000 (prod).
 ## Scope controls
 
 On open, the centered setup screen lets you choose an airport and station before starting, or continue as an observer.
+The client uses the main server; strip controls appear only after choosing a station, with Enroute available only to CTR positions.
 Drag to pan, wheel to zoom, click a target to select. Double-click a strip to centre on its aircraft.
 Strip bays and the Info window are floating windows (drag, resize, minimise); layouts persist in localStorage.
 Double-left-click an aircraft tag on the scope to reset its dragged position.

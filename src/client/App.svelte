@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { store } from "./store.svelte.ts";
-  import { startNet, stopNet, switchServer } from "./net.ts";
+  import { startNet, stopNet } from "./net.ts";
   import { Scope } from "./scope/Scope.ts";
-  import type { MapData, Server } from "../shared/protocol.ts";
+  import type { MapData } from "../shared/protocol.ts";
   import type { Bay, Position } from "../shared/schemas.ts";
   import Window from "./windows/Window.svelte";
   import StripBay from "./windows/StripBay.svelte";
@@ -55,6 +55,7 @@
       .map(stationRow)
       .sort((a, b) => a.station.airport.localeCompare(b.station.airport) || a.station.position.localeCompare(b.station.position)),
   );
+  const selectedStation = $derived(stationOptions.find((row) => row.key === stationSel));
   const onlineStations = $derived.by(() =>
     store.controllers
       .filter((station) => station.holder)
@@ -119,11 +120,6 @@
     store.persist();
   }
 
-  function selectServer(server: Server) {
-    if (store.server !== server) stationSel = "";
-    switchServer(server);
-  }
-
   onMount(() => {
     let scope: Scope | undefined;
     let dead = false;
@@ -165,13 +161,13 @@
   <span class="version">v{APP_VERSION}</span>
   <div class="toolbar">
     <b class="brand">24Control</b>
-    <div class="seg">
-      <button class:on={store.server === "main"} onclick={() => selectServer("main")}>Main</button>
-      <button class:on={store.server === "event"} onclick={() => selectServer("event")}>Event</button>
-    </div>
-    {#each bays as [bay, label]}
-      <button disabled={!icao} onclick={() => store.openWindow("strips", icao, bay)}>{label}</button>
-    {/each}
+    {#if selectedStation}
+      {#each bays as [bay, label]}
+        {#if bay !== "enr" || selectedStation.station.position === "CTR"}
+          <button disabled={!icao} onclick={() => store.openWindow("strips", icao, bay)}>{label}</button>
+        {/if}
+      {/each}
+    {/if}
     <button onclick={() => store.openWindow("info")}>Info</button>
     <button onclick={openTimer}>Timer</button>
     <button onclick={() => (setupOpen = true)}>Setup</button>
@@ -431,12 +427,6 @@
     margin: 0;
     padding: 0;
     accent-color: var(--departure-tag);
-  }
-  .seg {
-    display: flex;
-  }
-  .seg button.on {
-    background: var(--ui-border);
   }
   .count {
     color: var(--text-secondary);
