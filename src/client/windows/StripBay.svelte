@@ -9,7 +9,8 @@
   /** Enroute strips: aircraft within this range of the airport whose plan touches neither end. */
   const ENROUTE_RANGE_NM = 60;
 
-  const airport = $derived(store.airports.find((a) => a.icao === win.airport));
+  const airportCodes = $derived(win.airports ?? (win.airport ? [win.airport] : []));
+  const airportsByCode = $derived(new Map(store.airports.map((a) => [a.icao, a])));
   const acftBy = $derived(new Map(store.acft.map((a) => [a.callsign, a])));
   const aircraftHues = $derived.by(() => {
     const callsigns = [...new Set(Object.values(store.plans).map((record) => record.plan.realcallsign))]
@@ -27,20 +28,22 @@
   });
 
   const rows = $derived.by(() => {
-    const icao = win.airport!;
     const out = [];
-    for (const rec of Object.values(store.plans)) {
-      const p = rec.plan;
-      const ac = acftBy.get(p.realcallsign);
-      let bay: Bay | null = null;
-      if (p.departing === icao) bay = "dep";
-      else if (p.arriving === icao) bay = "arr";
-      else if (ac && airport && distanceNM(ac.position, { x: airport.x, y: airport.y }) <= ENROUTE_RANGE_NM) bay = "enr";
-      if (bay !== win.bay) continue;
-      const st = store.strips[stripKey(p.realcallsign, icao)];
-      out.push({ rec, p, ac, st, order: st?.position ?? Number.MAX_SAFE_INTEGER });
+    for (const [airportOrder, airportCode] of airportCodes.entries()) {
+      const airport = airportsByCode.get(airportCode);
+      for (const rec of Object.values(store.plans)) {
+        const p = rec.plan;
+        const ac = acftBy.get(p.realcallsign);
+        let bay: Bay | null = null;
+        if (p.departing === airportCode) bay = "dep";
+        else if (p.arriving === airportCode) bay = "arr";
+        else if (ac && airport && distanceNM(ac.position, { x: airport.x, y: airport.y }) <= ENROUTE_RANGE_NM) bay = "enr";
+        if (bay !== win.bay) continue;
+        const st = store.strips[stripKey(p.realcallsign, airportCode)];
+        out.push({ rec, p, ac, st, airport: airportCode, airportOrder, order: st?.position ?? Number.MAX_SAFE_INTEGER });
+      }
     }
-    out.sort((a, b) => a.order - b.order || a.rec.receivedAt - b.rec.receivedAt);
+    out.sort((a, b) => a.airportOrder - b.airportOrder || a.order - b.order || a.rec.receivedAt - b.rec.receivedAt);
     return out;
   });
 
@@ -54,15 +57,16 @@
 
   function saveFields(
     callsign: string,
+    airport: string,
     index: number,
     fields: Partial<Pick<Strip, "runway" | "sidStar" | "clearedFl" | "assr" | "ifrCleared">>,
   ) {
-    const current = store.strips[stripKey(callsign, win.airport!)];
+    const current = store.strips[stripKey(callsign, airport)];
     send({
       t: "STRIP",
       strip: {
         realcallsign: callsign,
-        airport: win.airport!,
+        airport,
         bay: win.bay!,
         position: current?.position ?? index,
         note: current?.note ?? "",
@@ -114,7 +118,7 @@
               maxlength="16"
               value={r.st?.runway ?? ""}
               onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveFields(cs, i, { runway: e.currentTarget.value })}
+              onchange={(e) => saveFields(cs, r.airport, i, { runway: e.currentTarget.value })}
             />
           </td>
           <td>
@@ -123,7 +127,7 @@
               maxlength="64"
               value={r.st?.sidStar ?? ""}
               onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveFields(cs, i, { sidStar: e.currentTarget.value })}
+              onchange={(e) => saveFields(cs, r.airport, i, { sidStar: e.currentTarget.value })}
             />
           </td>
           <td>
@@ -132,7 +136,7 @@
               maxlength="8"
               value={r.st?.clearedFl ?? ""}
               onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveFields(cs, i, { clearedFl: e.currentTarget.value })}
+              onchange={(e) => saveFields(cs, r.airport, i, { clearedFl: e.currentTarget.value })}
             />
           </td>
           <td>{r.p.flightlevel ? `FL${r.p.flightlevel}` : "—"}</td>
@@ -143,7 +147,7 @@
               maxlength="8"
               value={r.st?.assr ?? ""}
               onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveFields(cs, i, { assr: e.currentTarget.value })}
+              onchange={(e) => saveFields(cs, r.airport, i, { assr: e.currentTarget.value })}
             />
           </td>
           <td class="ifr-cleared">
@@ -153,7 +157,7 @@
                 aria-label="IFR cleared"
                 checked={r.st?.ifrCleared ?? false}
                 onclick={(e) => e.stopPropagation()}
-                onchange={(e) => saveFields(cs, i, { ifrCleared: e.currentTarget.checked })}
+                onchange={(e) => saveFields(cs, r.airport, i, { ifrCleared: e.currentTarget.checked })}
               />
             {:else}
               —

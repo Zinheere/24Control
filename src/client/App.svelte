@@ -69,9 +69,9 @@
 
   function openStationBay(bay: Bay) {
     if (!selectedStation) return;
-    for (const airport of airportsForStation(selectedStation.station.position)) {
-      store.openWindow("strips", airport, bay);
-    }
+    const airports = airportsForStation(selectedStation.station.position);
+    const mergedAirports = selectedStation.station.position === "CTR" ? airports : undefined;
+    store.openWindow("strips", icao, bay, mergedAirports);
   }
 
   function stationRow(station: Position) {
@@ -91,19 +91,18 @@
     stationSel = key;
     store.clearWindows();
     const airports = airportsForStation(row.station.position);
+    const mergedAirports = row.station.position === "CTR" ? airports : undefined;
     const gap = 12;
     const left = 12;
     const top = 64;
-    for (const airport of airports) {
-      for (const [bay] of bays) {
-        store.openWindow("strips", airport, bay);
-        const win = store.windows.find((item) => item.id === `strips:${airport}:${bay}`);
-        if (!win) continue;
-        const index = store.windows.filter((item) => item.kind === "strips").indexOf(win);
-        const columns = Math.max(1, Math.floor((window.innerWidth - left * 2 + gap) / (win.w + gap)));
-        win.x = left + (index % columns) * (win.w + gap);
-        win.y = top + Math.floor(index / columns) * (win.h + gap);
-      }
+    for (const [bay] of bays) {
+      store.openWindow("strips", icao, bay, mergedAirports);
+    }
+    const stripWindows = store.windows.filter((item) => item.kind === "strips");
+    for (const [index, win] of stripWindows.entries()) {
+      const columns = Math.max(1, Math.floor((window.innerWidth - left * 2 + gap) / (win.w + gap)));
+      win.x = left + (index % columns) * (win.w + gap);
+      win.y = top + Math.floor(index / columns) * (win.h + gap);
     }
     store.persist();
     return true;

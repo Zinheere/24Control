@@ -8,6 +8,7 @@ export interface WinState {
   kind: "strips" | "info" | "timer";
   title: string;
   airport?: string;
+  airports?: string[];
   bay?: Bay;
   x: number;
   y: number;
@@ -79,8 +80,9 @@ class Store {
     }
   }
 
-  openWindow(kind: WinState["kind"], airport?: string, bay?: Bay) {
-    const id = `${kind}:${airport ?? ""}:${bay ?? ""}`;
+  openWindow(kind: WinState["kind"], airport?: string, bay?: Bay, airports?: string[]) {
+    const merged = kind === "strips" && airports !== undefined;
+    const id = `${kind}:${airport ?? ""}:${bay ?? ""}${merged ? ":merged" : ""}`;
     const existing = this.windows.find((w) => w.id === id);
     if (existing) {
       existing.minimized = false;
@@ -89,12 +91,19 @@ class Store {
       return;
     }
     const n = this.windows.length;
-    const title = kind === "info" ? "Info" : kind === "timer" ? "Timer" : `${airport} ${BAY_LABEL[bay!]}`;
+    const title = kind === "info"
+      ? "Info"
+      : kind === "timer"
+        ? "Timer"
+        : merged
+          ? `Top-down ${BAY_LABEL[bay!]}`
+          : `${airport} ${BAY_LABEL[bay!]}`;
     this.windows.push({
       id,
       kind,
       title,
       airport,
+      airports: merged ? [...airports] : undefined,
       bay,
       x: 20 + (n % 8) * 28,
       y: 70 + (n % 8) * 28,

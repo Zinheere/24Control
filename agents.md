@@ -139,7 +139,7 @@ type ServerMsg =
 Windows are plain DOM overlaid on the Pixi canvas, so they never fight the renderer for pointer events (set `pointer-events: none` on the overlay root and `auto` on windows).
 
 - **Window.svelte**: title bar drag, edge resize, close/minimize, z-order on focus, position and size saved to localStorage.
-- **Strip bays**: one window per airport per type, with Departures, Arrivals, and Enroute. Classification comes from the plan: `departing === icao` is a departure, `arriving === icao` is an arrival, and plans touching neither (but with the aircraft inside your range or filter) are enroute.
+- **Strip bays**: local airport windows show Departures and Arrivals. CTR windows merge each bay across all airports in the selected centre's `topDowns`; these strip windows do not show Enroute. Classification comes from the plan: `departing === icao` is a departure and `arriving === icao` is an arrival.
 - Strips are drag-sortable (native pointer events or a tiny sortable helper), with click-to-select that highlights the target on the scope, and vice versa.
 - **Chart viewer** (optional): a window with an `<img>` or `<iframe>` from a user-supplied URL, with CSS-transform pan and zoom. Charts are user-provided links and not part of the API, so don't bundle them. For PDFs, let the browser's built-in viewer handle them through an iframe instead of adding pdf.js.
 
