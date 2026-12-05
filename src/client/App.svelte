@@ -3,7 +3,7 @@
   import { store } from "./store.svelte.ts";
   import { startNet, stopNet, switchServer } from "./net.ts";
   import { Scope } from "./scope/Scope.ts";
-  import type { MapData } from "../shared/protocol.ts";
+  import type { MapData, Server } from "../shared/protocol.ts";
   import type { Bay, Position } from "../shared/schemas.ts";
   import Window from "./windows/Window.svelte";
   import StripBay from "./windows/StripBay.svelte";
@@ -46,6 +46,19 @@
     };
   }
 
+  function selectStation(key: string) {
+    stationSel = key;
+    store.clearWindows();
+    const row = stationOptions.find((option) => option.key === key);
+    if (!row) return;
+    for (const [bay] of bays) store.openWindow("strips", row.station.airport, bay);
+  }
+
+  function selectServer(server: Server) {
+    if (store.server !== server) stationSel = "";
+    switchServer(server);
+  }
+
   onMount(() => {
     let scope: Scope | undefined;
     let dead = false;
@@ -84,15 +97,15 @@
   <div class="toolbar">
     <b class="brand">24Control</b>
     <div class="seg">
-      <button class:on={store.server === "main"} onclick={() => switchServer("main")}>Main</button>
-      <button class:on={store.server === "event"} onclick={() => switchServer("event")}>Event</button>
+      <button class:on={store.server === "main"} onclick={() => selectServer("main")}>Main</button>
+      <button class:on={store.server === "event"} onclick={() => selectServer("event")}>Event</button>
     </div>
     <select bind:value={airportSel}>
       {#each store.airports as a}
         <option value={a.icao}>{a.icao}</option>
       {/each}
     </select>
-    <select bind:value={stationSel} aria-label="Station">
+    <select value={stationSel} onchange={(event) => selectStation(event.currentTarget.value)} aria-label="Station">
       <option value="">Station</option>
       {#each stationOptions as row (row.key)}
         <option value={row.key}>{row.station.airport} {row.station.position} · {row.frequency}</option>

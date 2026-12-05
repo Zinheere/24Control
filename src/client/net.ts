@@ -14,6 +14,7 @@ export function send(msg: ClientMsgT) {
 }
 
 export function switchServer(server: Server) {
+  if (store.server !== server) store.clearWindows();
   store.setServer(server);
   send({ t: "SUB", server });
 }

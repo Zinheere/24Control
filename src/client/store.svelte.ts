@@ -20,19 +20,9 @@ export interface WinState {
 const LS_WINDOWS = "24control.windows";
 const LS_SERVER = "24control.server";
 
-function loadWindows(): WinState[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(LS_WINDOWS) ?? "[]");
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((w) => w && typeof w.id === "string" && (w.kind === "strips" || w.kind === "info"));
-  } catch {
-    return [];
-  }
-}
-
 const BAY_LABEL: Record<Bay, string> = { dep: "Departures", arr: "Arrivals", enr: "Enroute" };
 
-/** One small reactive store. Window layouts live in localStorage; strips sync via the server. */
+/** One small reactive store. Window layouts persist only until the next page load; strips sync via the server. */
 class Store {
   server = $state<Server>(localStorage.getItem(LS_SERVER) === "event" ? "event" : "main");
   connected = $state(false);
@@ -51,8 +41,12 @@ class Store {
   fixes = $state.raw<Fix[]>([]);
 
   selected = $state<string | null>(null);
-  windows = $state<WinState[]>(loadWindows());
-  zTop = $state(this.windows.reduce((m, w) => Math.max(m, w.z), 1));
+  windows = $state<WinState[]>([]);
+  zTop = $state(1);
+
+  constructor() {
+    this.persist();
+  }
 
   get selectedAircraft(): Aircraft | undefined {
     return this.acft.find((a) => a.callsign === this.selected);
@@ -69,6 +63,12 @@ class Store {
     } catch {
       /* storage full or unavailable */
     }
+  }
+
+  clearWindows() {
+    this.windows = [];
+    this.zTop = 1;
+    this.persist();
   }
 
   focusWindow(id: string) {
