@@ -165,9 +165,6 @@
     text-overflow: ellipsis;
   }
   th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
     background: var(--interface-primary);
     color: var(--text-secondary);
     font-size: 10px;

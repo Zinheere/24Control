@@ -62,8 +62,8 @@
   class:min={win.minimized}
   style:left="{win.x}px"
   style:top="{win.y}px"
-  style:width="{win.w}px"
-  style:height={win.minimized ? "auto" : `${win.h}px`}
+  style:width={win.kind === "strips" ? "max-content" : `${win.w}px`}
+  style:height={win.minimized ? "auto" : win.kind === "strips" ? "max-content" : `${win.h}px`}
   style:z-index={win.z}
   onpointerdown={focus}
   role="dialog"
@@ -79,11 +79,12 @@
     <div
       class="body"
       class:minimized={win.minimized}
+      class:fit={win.kind === "strips"}
       aria-hidden={win.minimized}
       inert={win.minimized}
     >{@render children()}</div>
   {/if}
-  {#if !win.minimized && win.kind !== "timer"}
+  {#if !win.minimized && win.kind !== "timer" && win.kind !== "strips"}
     <div class="grip" onpointerdown={startResize} role="presentation"></div>
   {/if}
 </div>
@@ -125,6 +126,10 @@
     flex: 1;
     overflow: auto;
     min-height: 0;
+  }
+  .body.fit {
+    flex: 0 0 auto;
+    overflow: visible;
   }
   .body.minimized {
     display: none;
