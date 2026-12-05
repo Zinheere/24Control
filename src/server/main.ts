@@ -123,8 +123,8 @@ wss.on("connection", (ws: WebSocket) => {
         break;
       case "STRIP":
         if (plans.plans.has(m.strip.realcallsign)) {
-          plans.upsertStrip(m.strip);
-          fan.sendAll({ t: "STRIPS", strips: [m.strip] });
+          const strip = plans.upsertStrip(m.strip);
+          fan.sendAll({ t: "STRIPS", strips: [strip] });
         }
         break;
       case "STRIP_ORDER": {

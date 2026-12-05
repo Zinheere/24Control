@@ -62,6 +62,11 @@ export const Strip = v.object({
   bay: Bay,
   position: v.pipe(v.number(), v.integer()),
   note: v.pipe(v.string(), v.maxLength(200)),
+  runway: v.optional(v.pipe(v.string(), v.maxLength(16))),
+  sidStar: v.optional(v.pipe(v.string(), v.maxLength(64))),
+  clearedFl: v.optional(v.pipe(v.string(), v.maxLength(8))),
+  assr: v.optional(v.pipe(v.string(), v.maxLength(8))),
+  ifrCleared: v.optional(v.boolean()),
 });
 export type Strip = v.InferOutput<typeof Strip>;
 

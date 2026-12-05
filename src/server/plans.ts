@@ -30,6 +30,19 @@ export class PlanStore {
         PRIMARY KEY (realcallsign, airport)
       );
     `);
+    const stripColumns = new Set(
+      (this.db.pragma("table_info(strips)") as { name: string }[]).map((column) => column.name),
+    );
+    const addedColumns = {
+      runway: "TEXT NOT NULL DEFAULT ''",
+      sid_star: "TEXT NOT NULL DEFAULT ''",
+      cleared_fl: "TEXT NOT NULL DEFAULT ''",
+      assr: "TEXT NOT NULL DEFAULT ''",
+      ifr_cleared: "INTEGER NOT NULL DEFAULT 0",
+    };
+    for (const [name, definition] of Object.entries(addedColumns)) {
+      if (!stripColumns.has(name)) this.db.exec(`ALTER TABLE strips ADD COLUMN ${name} ${definition}`);
+    }
     this.load();
   }
 
@@ -47,8 +60,32 @@ export class PlanStore {
         /* skip corrupt row */
       }
     }
-    for (const s of this.db.prepare("SELECT * FROM strips").all() as Strip[]) {
-      this.strips.set(stripKey(s.realcallsign, s.airport), s);
+    type StripRow = {
+      realcallsign: string;
+      airport: string;
+      bay: Bay;
+      position: number;
+      note: string;
+      runway: string;
+      sid_star: string;
+      cleared_fl: string;
+      assr: string;
+      ifr_cleared: number;
+    };
+    for (const row of this.db.prepare("SELECT * FROM strips").all() as StripRow[]) {
+      const strip: Strip = {
+        realcallsign: row.realcallsign,
+        airport: row.airport,
+        bay: row.bay,
+        position: row.position,
+        note: row.note,
+        runway: row.runway,
+        sidStar: row.sid_star,
+        clearedFl: row.cleared_fl,
+        assr: row.assr,
+        ifrCleared: row.ifr_cleared !== 0,
+      };
+      this.strips.set(stripKey(strip.realcallsign, strip.airport), strip);
     }
   }
 
@@ -121,14 +158,40 @@ export class PlanStore {
     return [...this.strips.values()];
   }
 
-  upsertStrip(s: Strip) {
-    this.strips.set(stripKey(s.realcallsign, s.airport), s);
+  upsertStrip(s: Strip): Strip {
+    const key = stripKey(s.realcallsign, s.airport);
+    const previous = this.strips.get(key);
+    const strip = {
+      ...s,
+      runway: s.runway ?? previous?.runway ?? "",
+      sidStar: s.sidStar ?? previous?.sidStar ?? "",
+      clearedFl: s.clearedFl ?? previous?.clearedFl ?? "",
+      assr: s.assr ?? previous?.assr ?? "",
+      ifrCleared: s.ifrCleared ?? previous?.ifrCleared ?? false,
+    };
+    this.strips.set(key, strip);
     this.db
       .prepare(
-        `INSERT INTO strips (realcallsign, airport, bay, position, note) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(realcallsign, airport) DO UPDATE SET bay = excluded.bay, position = excluded.position, note = excluded.note`,
+        `INSERT INTO strips (realcallsign, airport, bay, position, note, runway, sid_star, cleared_fl, assr, ifr_cleared)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(realcallsign, airport) DO UPDATE SET
+           bay = excluded.bay, position = excluded.position, note = excluded.note,
+           runway = excluded.runway, sid_star = excluded.sid_star, cleared_fl = excluded.cleared_fl,
+           assr = excluded.assr, ifr_cleared = excluded.ifr_cleared`,
       )
-      .run(s.realcallsign, s.airport, s.bay, s.position, s.note);
+      .run(
+        strip.realcallsign,
+        strip.airport,
+        strip.bay,
+        strip.position,
+        strip.note,
+        strip.runway,
+        strip.sidStar,
+        strip.clearedFl,
+        strip.assr,
+        strip.ifrCleared ? 1 : 0,
+      );
+    return strip;
   }
 
   /** Apply a drag-sort result: positions follow the given order. Returns the changed strips. */
@@ -138,7 +201,18 @@ export class PlanStore {
       order.forEach((callsign, i) => {
         if (!this.plans.has(callsign)) return;
         const prev = this.strips.get(stripKey(callsign, airport));
-        const next: Strip = { realcallsign: callsign, airport, bay, position: i, note: prev?.note ?? "" };
+        const next: Strip = {
+          realcallsign: callsign,
+          airport,
+          bay,
+          position: i,
+          note: prev?.note ?? "",
+          runway: prev?.runway ?? "",
+          sidStar: prev?.sidStar ?? "",
+          clearedFl: prev?.clearedFl ?? "",
+          assr: prev?.assr ?? "",
+          ifrCleared: prev?.ifrCleared ?? false,
+        };
         if (prev && prev.position === i && prev.bay === bay) return;
         this.upsertStrip(next);
         changed.push(next);

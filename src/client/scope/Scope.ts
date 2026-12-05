@@ -486,13 +486,14 @@ export class Scope {
       dragging = false;
       draggedLabel = null;
     };
-    const contextMenu = (e: MouseEvent) => {
-      e.preventDefault();
+    const resetTagPosition = (e: MouseEvent) => {
+      if (e.button !== 0) return;
       const label = this.labelAt(e.clientX, e.clientY);
       if (!label) return;
       label.tagOffsetX = 0;
       label.tagOffsetY = 0;
     };
+    const suppressContextMenu = (e: MouseEvent) => e.preventDefault();
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
@@ -510,14 +511,16 @@ export class Scope {
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointercancel", cancel);
     canvas.addEventListener("wheel", wheel, { passive: false });
-    canvas.addEventListener("contextmenu", contextMenu);
+    canvas.addEventListener("dblclick", resetTagPosition);
+    canvas.addEventListener("contextmenu", suppressContextMenu);
     this.cleanup.push(() => {
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("wheel", wheel);
-      canvas.removeEventListener("contextmenu", contextMenu);
+      canvas.removeEventListener("dblclick", resetTagPosition);
+      canvas.removeEventListener("contextmenu", suppressContextMenu);
     });
   }
 

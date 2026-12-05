@@ -76,7 +76,7 @@
     <button onclick={() => store.closeWindow(win.id)} title="Close">×</button>
   </div>
   {#if !win.minimized}
-    <div class="body" class:strips={win.kind === "strips"}>{@render children()}</div>
+    <div class="body">{@render children()}</div>
     <div class="grip" onpointerdown={startResize} role="presentation"></div>
   {/if}
 </div>
@@ -118,12 +118,6 @@
     flex: 1;
     overflow: auto;
     min-height: 0;
-  }
-  .body.strips {
-    scrollbar-width: none;
-  }
-  .body.strips::-webkit-scrollbar {
-    display: none;
   }
   .grip {
     position: absolute;

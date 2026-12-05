@@ -1,8 +1,8 @@
 <script lang="ts">
   import { bus, store, stripKey, type WinState } from "../store.svelte.ts";
   import { send } from "../net.ts";
-  import { distanceNM, gameKtToKt } from "../../shared/units.ts";
-  import type { Bay } from "../../shared/schemas.ts";
+  import { distanceNM } from "../../shared/units.ts";
+  import type { Bay, Strip } from "../../shared/schemas.ts";
 
   let { win }: { win: WinState } = $props();
 
@@ -30,23 +30,27 @@
     return out;
   });
 
-  let dragging = $state<string | null>(null);
-  let over = $state<string | null>(null);
-
-  function drop(target: string) {
-    const from = dragging;
-    dragging = over = null;
-    if (!from || from === target) return;
-    const order = rows.map((r) => r.p.realcallsign).filter((c) => c !== from);
-    order.splice(order.indexOf(target), 0, from);
-    send({ t: "STRIP_ORDER", airport: win.airport!, bay: win.bay!, order });
-  }
-
-  function saveNote(callsign: string, index: number, note: string) {
-    const st = store.strips[stripKey(callsign, win.airport!)];
+  function saveFields(
+    callsign: string,
+    index: number,
+    fields: Partial<Pick<Strip, "runway" | "sidStar" | "clearedFl" | "assr" | "ifrCleared">>,
+  ) {
+    const current = store.strips[stripKey(callsign, win.airport!)];
     send({
       t: "STRIP",
-      strip: { realcallsign: callsign, airport: win.airport!, bay: win.bay!, position: st?.position ?? index, note },
+      strip: {
+        realcallsign: callsign,
+        airport: win.airport!,
+        bay: win.bay!,
+        position: current?.position ?? index,
+        note: current?.note ?? "",
+        runway: current?.runway ?? "",
+        sidStar: current?.sidStar ?? "",
+        clearedFl: current?.clearedFl ?? "",
+        assr: current?.assr ?? "",
+        ifrCleared: current?.ifrCleared ?? false,
+        ...fields,
+      },
     });
   }
 
@@ -58,7 +62,10 @@
 <div class="bay">
   <table>
     <thead>
-      <tr><th>Callsign</th><th>Aircraft</th><th>Route</th><th>FL</th><th>Live</th><th>Note</th></tr>
+      <tr>
+        <th>Callsign</th><th>Acft</th><th>Status</th><th>Dep</th><th>Arr</th><th>Runway</th>
+        <th>SID/STAR</th><th>Cleared FL</th><th>Cruise FL</th><th>Route</th><th>ASSR</th><th>IFR Cleared</th>
+      </tr>
     </thead>
     <tbody>
       {#each rows as r, i (r.p.realcallsign)}
@@ -67,49 +74,71 @@
         <tr
           class:selected={store.selected === cs}
           class:emergency={r.ac?.isEmergencyOccuring}
-          class:over={over === cs}
-          draggable="true"
           aria-selected={store.selected === cs}
-          ondragstart={() => (dragging = cs)}
-          ondragover={(e) => {
-            e.preventDefault();
-            over = cs;
-          }}
-          ondragleave={() => (over = null)}
-          ondrop={() => drop(cs)}
-          ondragend={() => (dragging = over = null)}
           onclick={() => select(cs)}
           onkeydown={(e) => e.key === "Enter" && select(cs)}
           ondblclick={() => bus.focus(cs)}
           tabindex="0"
         >
-          <td class="callsign"><b>{cs}</b></td>
-          <td class="aircraft" title={`${r.p.aircraft} ${r.p.flightrules}`}>{r.p.aircraft} <span class="dim">{r.p.flightrules}</span></td>
-          <td class="route" title={`${r.p.departing}→${r.p.arriving} · ${r.p.route}`}>
-            <div>{r.p.departing}→{r.p.arriving}</div>
-            <div class="dim route-text">{r.p.route}</div>
-          </td>
-          <td>FL{r.p.flightlevel}</td>
-          <td class="live">
-            {#if r.ac}
-              {r.ac.isOnGround ? "GND" : `${Math.round(r.ac.altitude)} ft`}<br />
-              {Math.round(gameKtToKt(r.ac.groundSpeed))} kt
-            {:else}
-              no contact
-            {/if}
+          <td class="callsign"><b>{r.p.callsign && r.p.callsign !== "N/A" ? r.p.callsign : cs}</b></td>
+          <td>{r.p.aircraft || "—"}</td>
+          <td>{!r.ac ? "NO CONTACT" : r.ac.isEmergencyOccuring ? "EMERGENCY" : r.ac.isOnGround ? "GND" : "AIR"}</td>
+          <td>{r.p.departing || "—"}</td>
+          <td>{r.p.arriving || "—"}</td>
+          <td>
+            <input
+              aria-label="Runway"
+              maxlength="16"
+              value={r.st?.runway ?? ""}
+              onclick={(e) => e.stopPropagation()}
+              onchange={(e) => saveFields(cs, i, { runway: e.currentTarget.value })}
+            />
           </td>
           <td>
             <input
-              placeholder="note"
-              maxlength="200"
-              value={r.st?.note ?? ""}
+              aria-label="SID/STAR"
+              maxlength="64"
+              value={r.st?.sidStar ?? ""}
               onclick={(e) => e.stopPropagation()}
-              onchange={(e) => saveNote(cs, i, e.currentTarget.value)}
+              onchange={(e) => saveFields(cs, i, { sidStar: e.currentTarget.value })}
             />
+          </td>
+          <td>
+            <input
+              aria-label="Cleared flight level"
+              maxlength="8"
+              value={r.st?.clearedFl ?? ""}
+              onclick={(e) => e.stopPropagation()}
+              onchange={(e) => saveFields(cs, i, { clearedFl: e.currentTarget.value })}
+            />
+          </td>
+          <td>{r.p.flightlevel ? `FL${r.p.flightlevel}` : "—"}</td>
+          <td class="route" title={r.p.route}>{r.p.route && r.p.route !== "N/A" ? r.p.route : "—"}</td>
+          <td>
+            <input
+              aria-label="ASSR"
+              maxlength="8"
+              value={r.st?.assr ?? ""}
+              onclick={(e) => e.stopPropagation()}
+              onchange={(e) => saveFields(cs, i, { assr: e.currentTarget.value })}
+            />
+          </td>
+          <td class="ifr-cleared">
+            {#if r.p.flightrules.trim().toUpperCase() === "IFR"}
+              <input
+                type="checkbox"
+                aria-label="IFR cleared"
+                checked={r.st?.ifrCleared ?? false}
+                onclick={(e) => e.stopPropagation()}
+                onchange={(e) => saveFields(cs, i, { ifrCleared: e.currentTarget.checked })}
+              />
+            {:else}
+              —
+            {/if}
           </td>
         </tr>
       {:else}
-        <tr><td class="empty dim" colspan="6">No strips</td></tr>
+        <tr><td class="empty dim" colspan="12">No flights</td></tr>
       {/each}
     </tbody>
   </table>
@@ -118,9 +147,11 @@
 <style>
   .bay {
     min-width: 0;
+    width: max-content;
   }
   table {
     width: 100%;
+    min-width: 1185px;
     border-collapse: collapse;
     table-layout: fixed;
     font-size: 11px;
@@ -141,17 +172,25 @@
     color: var(--text-secondary);
     font-size: 10px;
     font-weight: normal;
+    white-space: nowrap;
   }
-  th:nth-child(1) { width: 17%; }
-  th:nth-child(2) { width: 16%; }
-  th:nth-child(3) { width: 25%; }
-  th:nth-child(4) { width: 9%; }
-  th:nth-child(5) { width: 15%; }
-  th:nth-child(6) { width: 18%; }
+  th:nth-child(1) { width: 130px; }
+  th:nth-child(2) { width: 75px; }
+  th:nth-child(3) { width: 90px; }
+  th:nth-child(4), th:nth-child(5) { width: 60px; }
+  th:nth-child(6) { width: 85px; }
+  th:nth-child(7) { width: 130px; }
+  th:nth-child(8), th:nth-child(9) { width: 85px; }
+  th:nth-child(10) { width: 200px; }
+  th:nth-child(11) { width: 85px; }
+  th:nth-child(12) { width: 100px; }
   tbody tr {
     border-left: 3px solid var(--arrival-tag);
     background: var(--interface-secondary);
     cursor: pointer;
+  }
+  tbody tr:hover {
+    background: #202020;
   }
   tbody tr.selected {
     border-left-color: var(--departure-tag);
@@ -161,29 +200,23 @@
     border-left-color: #ff4d4d;
     background: #3a1c1c;
   }
-  tbody tr.over td {
-    border-top: 2px solid var(--arrival-tag);
-  }
   .callsign {
     white-space: nowrap;
   }
   .route {
-    white-space: nowrap;
-  }
-  .route-text {
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .aircraft,
-  .live {
     white-space: nowrap;
   }
-  input {
+  input:not([type="checkbox"]) {
     width: 100%;
     box-sizing: border-box;
     min-width: 0;
     padding: 2px;
     font-size: 10px;
+  }
+  .ifr-cleared {
+    text-align: center;
   }
   .empty {
     padding: 12px;
