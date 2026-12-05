@@ -1,0 +1,17 @@
+{
+  "icao": "IRFD",
+  "name": "Rockford (PLACEHOLDER GEOMETRY - replace via svg-to-json)",
+  "origin": { "x": -12000, "y": -8500 },
+  "elevationFt": 1000,
+  "runways": [
+    { "id": "07L/25R", "a": [-12600, -8300], "b": [-11400, -8700], "widthStuds": 40, "heading": 70 },
+    { "id": "07R/25L", "a": [-12600, -8100], "b": [-11400, -8500], "widthStuds": 40, "heading": 70 }
+  ],
+  "taxiways": [
+    { "name": "A", "path": [[-12500, -8200], [-12500, -8050], [-11500, -8350], [-11500, -8500]] }
+  ],
+  "aprons": [
+    { "polygon": [[-12100, -8250], [-11900, -8250], [-11900, -8150], [-12100, -8150]] }
+  ],
+  "frequencies": {}
+}

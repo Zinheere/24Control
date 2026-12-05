@@ -1,0 +1,154 @@
+import Database from "better-sqlite3";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Plan, Server } from "../shared/protocol.ts";
+import type { Aircraft, Bay, FlightPlan, Strip } from "../shared/schemas.ts";
+
+export const stripKey = (callsign: string, airport: string) => `${callsign}|${airport}`;
+
+/** Flight plan + strip store. SQLite is the source of truth on disk; memory is the working copy. */
+export class PlanStore {
+  private db: Database.Database;
+  readonly plans = new Map<string, Plan>();
+  readonly strips = new Map<string, Strip>();
+  private dirtySeen = new Set<string>();
+
+  constructor(dataDir: string) {
+    mkdirSync(dataDir, { recursive: true });
+    this.db = new Database(join(dataDir, "24control.db"));
+    this.db.pragma("journal_mode = WAL");
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS flight_plans (
+        realcallsign TEXT PRIMARY KEY,
+        server       TEXT NOT NULL,
+        plan         TEXT NOT NULL,
+        received_at  INTEGER NOT NULL,
+        last_seen_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS strips (
+        realcallsign TEXT, airport TEXT, bay TEXT, position INTEGER, note TEXT,
+        PRIMARY KEY (realcallsign, airport)
+      );
+    `);
+    this.load();
+  }
+
+  private load() {
+    type PlanRow = { realcallsign: string; server: Server; plan: string; received_at: number; last_seen_at: number | null };
+    for (const r of this.db.prepare("SELECT * FROM flight_plans").all() as PlanRow[]) {
+      try {
+        this.plans.set(r.realcallsign, {
+          server: r.server,
+          receivedAt: r.received_at,
+          lastSeenAt: r.last_seen_at,
+          plan: JSON.parse(r.plan) as FlightPlan,
+        });
+      } catch {
+        /* skip corrupt row */
+      }
+    }
+    for (const s of this.db.prepare("SELECT * FROM strips").all() as Strip[]) {
+      this.strips.set(stripKey(s.realcallsign, s.airport), s);
+    }
+  }
+
+  /** Write immediately on receipt. A newer plan for the same callsign replaces the old one. */
+  upsertPlan(server: Server, plan: FlightPlan): Plan {
+    const key = plan.realcallsign || plan.callsign;
+    const rec: Plan = { server, receivedAt: Date.now(), lastSeenAt: null, plan: { ...plan, realcallsign: key } };
+    this.plans.set(key, rec);
+    this.db
+      .prepare(
+        `INSERT INTO flight_plans (realcallsign, server, plan, received_at, last_seen_at)
+         VALUES (?, ?, ?, ?, NULL)
+         ON CONFLICT(realcallsign) DO UPDATE SET
+           server = excluded.server, plan = excluded.plan,
+           received_at = excluded.received_at, last_seen_at = NULL`,
+      )
+      .run(key, server, JSON.stringify(rec.plan), rec.receivedAt);
+    return rec;
+  }
+
+  /** Mark plans whose aircraft appear in the latest ACFT_DATA. Flushed to disk by flush(). */
+  touch(server: Server, aircraft: Map<string, Aircraft>) {
+    const now = Date.now();
+    for (const callsign of aircraft.keys()) {
+      const p = this.plans.get(callsign);
+      if (p && p.server === server) {
+        p.lastSeenAt = now;
+        this.dirtySeen.add(callsign);
+      }
+    }
+  }
+
+  flush() {
+    if (!this.dirtySeen.size) return;
+    const upd = this.db.prepare("UPDATE flight_plans SET last_seen_at = ? WHERE realcallsign = ?");
+    const tx = this.db.transaction((keys: string[]) => {
+      for (const k of keys) upd.run(this.plans.get(k)?.lastSeenAt ?? null, k);
+    });
+    tx([...this.dirtySeen]);
+    this.dirtySeen.clear();
+  }
+
+  /** Remove plans whose aircraft has been missing for longer than maxAgeMs. Returns removed callsigns. */
+  purge(maxAgeMs: number): string[] {
+    const cutoff = Date.now() - maxAgeMs;
+    const removed: string[] = [];
+    for (const [k, p] of this.plans) {
+      if ((p.lastSeenAt ?? p.receivedAt) < cutoff) removed.push(k);
+    }
+    if (!removed.length) return removed;
+    const delPlan = this.db.prepare("DELETE FROM flight_plans WHERE realcallsign = ?");
+    const delStrips = this.db.prepare("DELETE FROM strips WHERE realcallsign = ?");
+    this.db.transaction(() => {
+      for (const k of removed) {
+        delPlan.run(k);
+        delStrips.run(k);
+        this.plans.delete(k);
+        this.dirtySeen.delete(k);
+        for (const sk of [...this.strips.keys()]) if (sk.startsWith(k + "|")) this.strips.delete(sk);
+      }
+    })();
+    return removed;
+  }
+
+  forServer(server: Server): Plan[] {
+    return [...this.plans.values()].filter((p) => p.server === server);
+  }
+
+  allStrips(): Strip[] {
+    return [...this.strips.values()];
+  }
+
+  upsertStrip(s: Strip) {
+    this.strips.set(stripKey(s.realcallsign, s.airport), s);
+    this.db
+      .prepare(
+        `INSERT INTO strips (realcallsign, airport, bay, position, note) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(realcallsign, airport) DO UPDATE SET bay = excluded.bay, position = excluded.position, note = excluded.note`,
+      )
+      .run(s.realcallsign, s.airport, s.bay, s.position, s.note);
+  }
+
+  /** Apply a drag-sort result: positions follow the given order. Returns the changed strips. */
+  reorder(airport: string, bay: Bay, order: string[]): Strip[] {
+    const changed: Strip[] = [];
+    this.db.transaction(() => {
+      order.forEach((callsign, i) => {
+        if (!this.plans.has(callsign)) return;
+        const prev = this.strips.get(stripKey(callsign, airport));
+        const next: Strip = { realcallsign: callsign, airport, bay, position: i, note: prev?.note ?? "" };
+        if (prev && prev.position === i && prev.bay === bay) return;
+        this.upsertStrip(next);
+        changed.push(next);
+      });
+    })();
+    return changed;
+  }
+
+  close() {
+    this.flush();
+    this.db.close();
+  }
+}

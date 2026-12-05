@@ -1,0 +1,132 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { store, type WinState } from "../store.svelte.ts";
+
+  let { win, children }: { win: WinState; children: Snippet } = $props();
+
+  const MIN_W = 220;
+  const MIN_H = 120;
+
+  function focus() {
+    store.focusWindow(win.id);
+  }
+
+  function startDrag(e: PointerEvent) {
+    if ((e.target as HTMLElement).closest("button")) return;
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const sx = e.clientX - win.x;
+    const sy = e.clientY - win.y;
+    const move = (ev: PointerEvent) => {
+      win.x = Math.min(window.innerWidth - 60, Math.max(-win.w + 60, ev.clientX - sx));
+      win.y = Math.min(window.innerHeight - 30, Math.max(0, ev.clientY - sy));
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      store.persist();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  }
+
+  function startResize(e: PointerEvent) {
+    e.stopPropagation();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const w0 = win.w;
+    const h0 = win.h;
+    const move = (ev: PointerEvent) => {
+      win.w = Math.max(MIN_W, w0 + ev.clientX - sx);
+      win.h = Math.max(MIN_H, h0 + ev.clientY - sy);
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      store.persist();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  }
+
+  function toggleMin() {
+    win.minimized = !win.minimized;
+    store.persist();
+  }
+</script>
+
+<div
+  class="win"
+  class:min={win.minimized}
+  style:left="{win.x}px"
+  style:top="{win.y}px"
+  style:width="{win.w}px"
+  style:height={win.minimized ? "auto" : `${win.h}px`}
+  style:z-index={win.z}
+  onpointerdown={focus}
+  role="dialog"
+  aria-label={win.title}
+  tabindex="-1"
+>
+  <div class="title" onpointerdown={startDrag} role="presentation">
+    <span class="name">{win.title}</span>
+    <button onclick={toggleMin} title="Minimize">{win.minimized ? "▢" : "–"}</button>
+    <button onclick={() => store.closeWindow(win.id)} title="Close">×</button>
+  </div>
+  {#if !win.minimized}
+    <div class="body">{@render children()}</div>
+    <div class="grip" onpointerdown={startResize} role="presentation"></div>
+  {/if}
+</div>
+
+<style>
+  .win {
+    position: absolute;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    background: #111a22ee;
+    border: 1px solid #2b3f4d;
+    border-radius: 4px;
+    box-shadow: 0 6px 20px #0008;
+    overflow: hidden;
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    background: #1a2833;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+  .name {
+    flex: 1;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .title button {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    line-height: 1;
+  }
+  .body {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+  }
+  .grip {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 14px;
+    height: 14px;
+    cursor: nwse-resize;
+    touch-action: none;
+    background: linear-gradient(135deg, transparent 50%, #4a6677 50%);
+  }
+</style>

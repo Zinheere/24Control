@@ -1,0 +1,41 @@
+:root {
+  color-scheme: dark;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 13px;
+}
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b1118;
+  color: #d7e3ea;
+}
+canvas {
+  display: block;
+  touch-action: none;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  background: #1c2b36;
+  border: 1px solid #34505f;
+  border-radius: 3px;
+  padding: 2px 8px;
+}
+button {
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: #25394a;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dim {
+  color: #7f95a1;
+}

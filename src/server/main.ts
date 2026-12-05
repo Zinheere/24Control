@@ -1,0 +1,167 @@
+import { createServer } from "node:http";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { WebSocketServer, type WebSocket } from "ws";
+import sirv from "sirv";
+import * as v from "valibot";
+import { ClientMsg } from "../shared/protocol.ts";
+import type { Server } from "../shared/protocol.ts";
+import { Cache } from "./cache.ts";
+import { PlanStore } from "./plans.ts";
+import { Fanout, type Client } from "./fanout.ts";
+import { Upstream } from "./upstream.ts";
+import { loadMapData } from "./data.ts";
+
+const ROOT = join(import.meta.dirname, "../..");
+const PORT = Number(process.env.PORT ?? 3000);
+const DATA_DIR = process.env.DATA_DIR ?? join(ROOT, "var"); // keep the DB outside the release dir in prod
+const PLAN_TTL_MS = Number(process.env.PLAN_TTL_MIN ?? 10) * 60_000;
+
+const cache = new Cache();
+const plans = new PlanStore(DATA_DIR);
+const fan = new Fanout(cache, plans);
+const mapData = loadMapData(join(ROOT, "data"));
+const mapJson = JSON.stringify(mapData);
+console.log(`[data] ${mapData.airports.length} airports, ${mapData.fixes.length} fixes`);
+console.log(`[db] ${plans.plans.size} plans, ${plans.strips.size} strips restored`);
+
+const upstream = new Upstream(
+  {
+    acft(server, rec, s) {
+      cache.setAcft(server, rec, s);
+      plans.touch(server, rec);
+    },
+    plan(server, plan) {
+      const rec = plans.upsertPlan(server, plan);
+      fan.sendServer(server, { t: "PLAN", plan: rec });
+    },
+    controllers(list) {
+      cache.controllers = list;
+      fan.sendAll({ t: "CONTROLLERS", d: list });
+    },
+    atis(a) {
+      cache.atis.set(a.airport, a);
+      fan.sendAll({ t: "ATIS", d: a });
+    },
+    status(up) {
+      cache.upstream = up ? "up" : "down";
+      for (const s of ["main", "event"] as const) fan.sendServer(s, fan.status(s));
+    },
+  },
+  () => fan.wantsEvent(),
+);
+
+// ---------- HTTP ----------
+const clientDir = join(ROOT, "dist/client");
+const serveStatic = existsSync(clientDir) ? sirv(clientDir, { single: true, gzip: true }) : null;
+
+const http = createServer((req, res) => {
+  const path = (req.url ?? "/").split("?")[0];
+  if (path === "/health") {
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        ok: true,
+        upstream: cache.upstream,
+        clients: fan.clients.size,
+        plans: plans.plans.size,
+        aircraft: { main: cache.acft.main.size, event: cache.acft.event.size },
+      }),
+    );
+    return;
+  }
+  if (path === "/api/map") {
+    res.setHeader("content-type", "application/json");
+    res.setHeader("cache-control", "no-cache");
+    res.end(mapJson);
+    return;
+  }
+  if (serveStatic) return serveStatic(req, res, () => void (res.statusCode = 404, res.end("Not found")));
+  res.statusCode = 404;
+  res.end("Client not built. Run `npm run build`, or use `npm run dev:client` (Vite) in development.");
+});
+
+// ---------- WebSocket (our clients) ----------
+const wss = new WebSocketServer({ noServer: true, perMessageDeflate: true, maxPayload: 64 * 1024 });
+const alive = new WeakMap<WebSocket, boolean>();
+
+http.on("upgrade", (req, socket, head) => {
+  if ((req.url ?? "").split("?")[0] !== "/ws") return void socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+});
+
+wss.on("connection", (ws: WebSocket) => {
+  const client: Client = fan.add(ws);
+  alive.set(ws, true);
+  ws.on("pong", () => alive.set(ws, true));
+  ws.on("error", () => {});
+  ws.on("message", (raw) => {
+    let json: unknown;
+    try {
+      json = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    const r = v.safeParse(ClientMsg, json);
+    if (!r.success) return;
+    const m = r.output;
+    switch (m.t) {
+      case "SUB":
+        fan.subscribe(client, m.server satisfies Server);
+        break;
+      case "PING":
+        fan.sendTo(client, { t: "PONG" });
+        break;
+      case "STRIP":
+        if (plans.plans.has(m.strip.realcallsign)) {
+          plans.upsertStrip(m.strip);
+          fan.sendAll({ t: "STRIPS", strips: [m.strip] });
+        }
+        break;
+      case "STRIP_ORDER": {
+        const changed = plans.reorder(m.airport, m.bay, m.order);
+        if (changed.length) fan.sendAll({ t: "STRIPS", strips: changed });
+        break;
+      }
+    }
+  });
+});
+
+// Protocol-level ping to reap dead connections.
+const reaper = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (alive.get(ws) === false) {
+      ws.terminate();
+      continue;
+    }
+    alive.set(ws, false);
+    ws.ping();
+  }
+}, 30_000);
+
+// ---------- Timers ----------
+const tickTimer = fan.start();
+const flushTimer = setInterval(() => plans.flush(), 10_000);
+const purgeTimer = setInterval(() => {
+  for (const callsign of plans.purge(PLAN_TTL_MS)) fan.sendAll({ t: "PLAN_DEL", realcallsign: callsign });
+}, 60_000);
+
+http.listen(PORT, () => {
+  console.log(`[http] listening on :${PORT}`);
+  upstream.start();
+});
+
+function shutdown() {
+  console.log("[main] shutting down");
+  clearInterval(tickTimer);
+  clearInterval(flushTimer);
+  clearInterval(purgeTimer);
+  clearInterval(reaper);
+  upstream.stop();
+  wss.close();
+  http.close();
+  plans.close();
+  process.exit(0);
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

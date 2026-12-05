@@ -1,0 +1,96 @@
+import * as v from "valibot";
+
+// ---------- Upstream (24data) ----------
+// The API is v0: every field is validated defensively and defaulted where sensible.
+
+export const Aircraft = v.object({
+  heading: v.optional(v.number(), 0),
+  playerName: v.optional(v.string(), ""),
+  altitude: v.optional(v.number(), 0),
+  aircraftType: v.optional(v.string(), ""),
+  position: v.object({ x: v.number(), y: v.number() }),
+  speed: v.optional(v.number(), 0),
+  wind: v.optional(v.string(), ""),
+  isOnGround: v.optional(v.boolean()), // absent for helicopters
+  groundSpeed: v.optional(v.number(), 0),
+  isEmergencyOccuring: v.optional(v.boolean(), false), // sic
+});
+export type Aircraft = v.InferOutput<typeof Aircraft>;
+export type AircraftItem = Aircraft & { callsign: string };
+
+const str = v.optional(v.string(), "");
+
+export const FlightPlan = v.object({
+  robloxName: str,
+  callsign: str,
+  realcallsign: str,
+  aircraft: str,
+  flightrules: str,
+  departing: str,
+  arriving: str,
+  route: v.optional(v.string(), "N/A"),
+  flightlevel: str,
+});
+export type FlightPlan = v.InferOutput<typeof FlightPlan>;
+
+export const Position = v.object({
+  holder: v.nullable(v.string()),
+  heldSince: v.nullable(v.number()),
+  claimable: v.boolean(),
+  airport: v.string(),
+  position: v.string(), // GND | TWR | CTR
+  queue: v.optional(v.array(v.string()), []),
+});
+export type Position = v.InferOutput<typeof Position>;
+
+export const ATIS = v.object({
+  airport: v.string(),
+  letter: v.optional(v.string(), ""),
+  content: v.optional(v.string(), ""),
+  lines: v.optional(v.array(v.string()), []),
+  editor: v.optional(v.nullable(v.string()), null),
+});
+export type ATIS = v.InferOutput<typeof ATIS>;
+
+// ---------- Strips ----------
+export const Bay = v.picklist(["dep", "arr", "enr"]);
+export type Bay = v.InferOutput<typeof Bay>;
+
+export const Strip = v.object({
+  realcallsign: v.pipe(v.string(), v.maxLength(64)),
+  airport: v.pipe(v.string(), v.maxLength(8)),
+  bay: Bay,
+  position: v.pipe(v.number(), v.integer()),
+  note: v.pipe(v.string(), v.maxLength(200)),
+});
+export type Strip = v.InferOutput<typeof Strip>;
+
+// ---------- Static map data (data/*.json) ----------
+const Pt = v.tuple([v.number(), v.number()]);
+
+export const Airport = v.object({
+  icao: v.string(),
+  name: v.string(),
+  origin: v.object({ x: v.number(), y: v.number() }),
+  elevationFt: v.optional(v.number(), 0),
+  // All coordinates are absolute stud coordinates (-y = north).
+  runways: v.optional(
+    v.array(v.object({ id: v.string(), a: Pt, b: Pt, widthStuds: v.number(), heading: v.number() })),
+    [],
+  ),
+  taxiways: v.optional(v.array(v.object({ name: v.string(), path: v.array(Pt) })), []),
+  aprons: v.optional(v.array(v.object({ polygon: v.array(Pt) })), []),
+  frequencies: v.optional(v.record(v.string(), v.string()), {}),
+});
+export type Airport = v.InferOutput<typeof Airport>;
+
+export const Fix = v.object({
+  id: v.string(),
+  x: v.number(),
+  y: v.number(),
+  type: v.picklist(["vor", "fix", "ndb"]),
+});
+export type Fix = v.InferOutput<typeof Fix>;
+
+export const AirportFile = Airport;
+export const FixFile = v.array(Fix);
