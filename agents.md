@@ -387,3 +387,6 @@ const distanceNM = (a, b) =>
 - ❌ Don't poll `/is-controller`.
 - ❌ Don't build a transparent proxy for your clients.
 - ❌ Don't assume schema stability; validate fields defensively.
+
+## DEV NOTES
+- Increment version every prompt in package.json and package-lock.json
