@@ -477,7 +477,6 @@ export class Scope {
     }, []);
     return [
       `CALLSIGN ${plan.callsign || track.name}`,
-      `REAL ${plan.realcallsign || ac.callsign}`,
       `PILOT ${plan.robloxName || ac.playerName || "—"}`,
       `AIRCRAFT ${plan.aircraft || ac.aircraftType || "—"}`,
       `RULES ${plan.flightrules || "—"}`,

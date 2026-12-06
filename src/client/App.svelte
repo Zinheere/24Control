@@ -366,9 +366,9 @@
     if (alreadyOpen) return;
     const timer = store.windows.find((win) => win.kind === "timer");
     if (!timer) return;
-    const stations = onlineStationsElement.getBoundingClientRect();
-    timer.x = Math.max(8, stations.right - timer.w);
-    timer.y = Math.max(8, Math.min(window.innerHeight - timer.h - 8, stations.bottom + 8));
+    // Right-hand edge of the screen, vertically centred.
+    timer.x = Math.max(8, window.innerWidth - timer.w - 8);
+    timer.y = Math.max(8, Math.round((window.innerHeight - timer.h) / 2));
     store.persist();
   }
 
