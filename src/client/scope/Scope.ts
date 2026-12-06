@@ -1,6 +1,6 @@
 import { Application, Assets, BitmapFont, BitmapText, Container, Graphics, Sprite, Texture } from "pixi.js";
 import type { AircraftItem, Airport, Fix } from "../../shared/schemas.ts";
-import { FT_PER_STUD, GAME_KT_TO_STUDS_S, STUDS_PER_NM, gameKtToKt } from "../../shared/units.ts";
+import { FT_PER_STUD, GAME_KT_TO_STUDS_S, STUDS_PER_NM } from "../../shared/units.ts";
 import { bus, store, type TrafficAlert } from "../store.svelte.ts";
 import type { AirportBounds } from "../../shared/schemas.ts";
 import { spokenCallsign } from "../../shared/callsigns.ts";
@@ -457,7 +457,7 @@ export class Scope {
     const ac = track.ac;
     if (!track.expanded) {
       const alt = ac.isOnGround ? "GND" : String(Math.max(0, Math.round(ac.altitude / 100))).padStart(3, "0");
-      return `${track.name}\n${alt} ${Math.round(gameKtToKt(ac.groundSpeed))}`;
+      return `${track.name}\n${alt} ${Math.round(ac.groundSpeed)}`;
     }
 
     const plan = store.planFor(ac)?.plan;
@@ -476,7 +476,7 @@ export class Scope {
       return lines;
     }, []);
     return [
-      `CALLSIGN ${plan.callsign || track.name}`,
+      `CALLSIGN ${store.editedCallsign(plan.realcallsign) ?? (plan.callsign || track.name)}`,
       `PILOT ${plan.robloxName || ac.playerName || "—"}`,
       `AIRCRAFT ${plan.aircraft || ac.aircraftType || "—"}`,
       `RULES ${plan.flightrules || "—"}`,
@@ -494,6 +494,26 @@ export class Scope {
     track.label.text = text;
   }
 
+  /** Name on the tag: a callsign edited on a strip wins over the flight plan's, which wins over the in-game one. */
+  private displayCallsign(ac: AircraftItem): string {
+    const plan = store.planFor(ac)?.plan;
+    const planCallsign = (plan && store.editedCallsign(plan.realcallsign)) ?? plan?.callsign;
+    const planName = typeof planCallsign === "string" ? planCallsign.trim() : "";
+    return (
+      spokenCallsign(planName) ??
+      (planName && planName !== "N/A" ? planName : spokenCallsign(ac.callsign) ?? ac.callsign)
+    );
+  }
+
+  /** Re-derive every tag name after a strip edit, without waiting for the next tick. */
+  refreshNames() {
+    for (const track of this.tracks.values()) {
+      track.name = this.displayCallsign(track.ac);
+      this.refreshTagText(track);
+    }
+    this.updateConflicts();
+  }
+
   reset() {
     for (const t of this.tracks.values()) this.removeTrack(t);
     this.tracks.clear();
@@ -509,11 +529,7 @@ export class Scope {
 
     for (const ac of list) {
       const snap: Snap = { x: ac.position.x, y: ac.position.y, hdg: ac.heading };
-      const planCallsign = store.planFor(ac)?.plan.callsign;
-      const planName = typeof planCallsign === "string" ? planCallsign.trim() : "";
-      const displayCallsign =
-        spokenCallsign(planName) ??
-        (planName && planName !== "N/A" ? planName : spokenCallsign(ac.callsign) ?? ac.callsign);
+      const displayCallsign = this.displayCallsign(ac);
       let tr = this.tracks.get(ac.callsign);
       if (!tr) {
         const sprite = new Sprite(this.planeTex);

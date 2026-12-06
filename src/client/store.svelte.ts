@@ -5,7 +5,7 @@ export const stripKey = (callsign: string, airport: string) => `${callsign}|${ai
 
 export interface WinState {
   id: string;
-  kind: "strips" | "info" | "timer" | "settings";
+  kind: "strips" | "info" | "timer" | "settings" | "runways";
   title: string;
   airport?: string;
   airports?: string[];
@@ -33,6 +33,12 @@ export interface TrafficAlert {
 }
 
 const LS_WINDOWS = "24control.windows";
+const LS_RUNWAYS = "24control.runways";
+
+export interface RunwayUse {
+  dep: boolean;
+  arr: boolean;
+}
 const LS_SERVER = "24control.server";
 
 const BAY_LABEL: Record<Bay, string> = { dep: "Departures", arr: "Arrivals", enr: "Enroute" };
@@ -63,8 +69,11 @@ class Store {
   stripScale = $state(1);
   /** Conflicts between airborne aircraft, recomputed by the scope on every tick. */
   trafficAlerts = $state.raw<TrafficAlert[]>([]);
+  /** Which runway ends are in use for departures / arrivals, keyed `AIRPORT|RWY`. Saved on this device. */
+  runways = $state<Record<string, RunwayUse>>({});
 
   constructor() {
+    this.loadRunways();
     this.persist();
   }
 
@@ -92,6 +101,16 @@ class Store {
     return best;
   }
 
+  /** The callsign a controller typed over the plan's on one of this aircraft's strips, if any. */
+  editedCallsign(realcallsign: string): string | undefined {
+    for (const strip of Object.values(this.strips)) {
+      if (strip.realcallsign !== realcallsign) continue;
+      const name = strip.edits?.callsign?.trim();
+      if (name) return name;
+    }
+    return undefined;
+  }
+
   setServer(s: Server) {
     this.server = s;
     localStorage.setItem(LS_SERVER, s);
@@ -102,6 +121,31 @@ class Store {
       localStorage.setItem(LS_WINDOWS, JSON.stringify(this.windows));
     } catch {
       /* storage full or unavailable */
+    }
+  }
+
+  setRunway(airport: string, rwy: string, field: keyof RunwayUse, value: boolean) {
+    const key = `${airport}|${rwy}`;
+    const current: RunwayUse = this.runways[key] ?? { dep: false, arr: false };
+    this.runways[key] = { ...current, [field]: value };
+    try {
+      localStorage.setItem(LS_RUNWAYS, JSON.stringify(this.runways));
+    } catch {
+      /* storage full or unavailable */
+    }
+  }
+
+  private loadRunways() {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(LS_RUNWAYS) ?? "null");
+      if (typeof saved !== "object" || saved === null) return;
+      for (const [key, use] of Object.entries(saved)) {
+        if (typeof use !== "object" || use === null) continue;
+        const { dep, arr } = use as Partial<RunwayUse>;
+        this.runways[key] = { dep: dep === true, arr: arr === true };
+      }
+    } catch {
+      /* corrupt or unavailable storage */
     }
   }
 
@@ -136,7 +180,11 @@ class Store {
         ? "Timer"
         : kind === "settings"
           ? "Settings"
-          : merged
+          : kind === "runways"
+            ? airports && airports.length > 1
+              ? "Runways"
+              : `${airport} Runways`
+            : merged
             ? `${this.airports.find((a) => a.icao === airport)?.name ?? airport} ${BAY_LABEL[bay!]}`
             : `${airport} ${BAY_LABEL[bay!]}`;
     this.windows.push({
@@ -144,12 +192,12 @@ class Store {
       kind,
       title,
       airport,
-      airports: merged ? [...airports] : undefined,
+      airports: airports && (merged || kind === "runways") ? [...airports] : undefined,
       bay,
       x: 20 + (n % 8) * 28,
       y: 70 + (n % 8) * 28,
-      w: kind === "strips" ? 892 : kind === "settings" ? 420 : 320,
-      h: kind === "info" ? 360 : kind === "timer" ? 124 : kind === "settings" ? 640 : 300,
+      w: kind === "strips" ? 892 : kind === "settings" ? 420 : kind === "runways" ? 220 : 320,
+      h: kind === "info" ? 360 : kind === "timer" ? 124 : kind === "settings" ? 640 : kind === "runways" ? 220 : 300,
       minimized: false,
       z: ++this.zTop,
     });

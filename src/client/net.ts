@@ -90,6 +90,11 @@ function handle(m: ServerMsg) {
       break;
     case "STRIPS":
       for (const s of m.strips) store.strips[stripKey(s.realcallsign, s.airport)] = s;
+      scope?.refreshNames();
+      break;
+    case "STRIP_DEL":
+      delete store.strips[stripKey(m.realcallsign, m.airport)];
+      scope?.refreshNames();
       break;
     case "STATUS":
       store.upstream = m.upstream;

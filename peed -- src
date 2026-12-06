@@ -1,0 +1,40 @@
+[35msrc/client/App.svelte[m[36m:[m[32m29[m[36m:[m  const TOGGLE_DEFAULTS = { trafficAlerts: true, separationCircles: false, autoFill[1;31mRunway[m: true };
+[35msrc/client/App.svelte[m[36m:[m[32m67[m[36m:[m        { key: "--radar-primary", label: "[1;31mRunway[ms and airports" },
+[35msrc/client/App.svelte[m[36m:[m[32m154[m[36m:[m          autoFill[1;31mRunway[m,
+[35msrc/client/App.svelte[m[36m:[m[32m178[m[36m:[m  let autoFill[1;31mRunway[m = $state(savedSettings.autoFill[1;31mRunway[m);
+[35msrc/client/App.svelte[m[36m:[m[32m543[m[36m:[m        <StripBay win={w} autoFill[1;31mRunway[m={autoFill[1;31mRunway[m} />
+[35msrc/client/App.svelte[m[36m:[m[32m660[m[36m:[m            <label class="toggle" for="auto-fill-[1;31mrunway[m" title="Use the ATIS [1;31mrunway[m for strips that do not have a manually assigned [1;31mrunway[m">
+[35msrc/client/App.svelte[m[36m:[m[32m662[m[36m:[m                id="auto-fill-[1;31mrunway[m"
+[35msrc/client/App.svelte[m[36m:[m[32m664[m[36m:[m                checked={autoFill[1;31mRunway[m}
+[35msrc/client/App.svelte[m[36m:[m[32m666[m[36m:[m                  autoFill[1;31mRunway[m = event.currentTarget.checked;
+[35msrc/client/App.svelte[m[36m:[m[32m670[m[36m:[m              <span>Auto-fill [1;31mrunway[ms from ATIS</span>
+[35msrc/client/scope/Scope.ts[m[36m:[m[32m35[m[36m:[m  [1;31mrunway[m: 0xa6a6a6,
+[35msrc/client/scope/Scope.ts[m[36m:[m[32m56[m[36m:[m    [1;31mrunway[m: cssColor("--radar-primary", 0xa6a6a6),
+[35msrc/client/scope/Scope.ts[m[36m:[m[32m366[m[36m:[m      sprite.tint = COLOR.[1;31mrunway[m;
+[35msrc/client/scope/Scope.ts[m[36m:[m[32m367[m[36m:[m      const text = this.createText(a.icao, COLOR.[1;31mrunway[m, this.currentFixTextScale());
+[35msrc/client/scope/Scope.ts[m[36m:[m[32m403[m[36m:[m      const tint = item.type === "apt" ? COLOR.[1;31mrunway[m : COLOR.fix;
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m8[m[36m:[m  let { win, autoFill[1;31mRunway[m }: { win: WinState; autoFill[1;31mRunway[m: boolean } = $props();
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m16[m[36m:[m  type StripFieldKey = "[1;31mrunway[m" | "sidStar" | "clearedFl" | "assr";
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m34[m[36m:[m    { key: "[1;31mrunway[m", label: "[1;31mRunway[m", width: 62, max: 16 },
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m42[m[36m:[m  /** Columns hidden per bay: arrivals have no clearance box, and enroute strips need no status, [1;31mrunway[m or clearance. */
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m46[m[36m:[m    enr: ["cleared", "status", "[1;31mrunway[m"],
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m55[m[36m:[m  const STRIP_FIELD_KEYS: string[] = ["[1;31mrunway[m", "sidStar", "clearedFl", "assr"];
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m197[m[36m:[m  function atis[1;31mRunway[m(airportCode: string): string {
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m201[m[36m:[m    const [1;31mrunway[mIds = airport.[1;31mrunway[ms
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m202[m[36m:[m      .flatMap(([1;31mrunway[m) => [1;31mrunway[m.split("/"))
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m204[m[36m:[m      .map(([1;31mrunway[m) => [1;31mrunway[m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m205[m[36m:[m    if (![1;31mrunway[mIds.length) return "";
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m207[m[36m:[m      `\\b(?:[1;31mRWY[m|[1;31mRUNWAY[mS?)\\b\\s*(?:IN\\s+USE\\s*[:,-]?\\s*)?[:#-]?\\s*(${[1;31mrunway[mIds.join("|")})\\b`,
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m216[m[36m:[m    if (key === "[1;31mrunway[m") return st?.[1;31mrunway[m || (autoFill[1;31mRunway[m && airportCode ? atis[1;31mRunway[m(airportCode) : "");
+[35msrc/client/windows/StripBay.svelte[m[36m:[m[32m244[m[36m:[m      [1;31mrunway[m: current?.[1;31mrunway[m ?? "",
+[35msrc/server/plans.ts[m[36m:[m[32m54[m[36m:[m      [1;31mrunway[m: "TEXT NOT NULL DEFAULT ''",
+[35msrc/server/plans.ts[m[36m:[m[32m88[m[36m:[m      [1;31mrunway[m: string;
+[35msrc/server/plans.ts[m[36m:[m[32m103[m[36m:[m        [1;31mrunway[m: row.[1;31mrunway[m,
+[35msrc/server/plans.ts[m[36m:[m[32m239[m[36m:[m      [1;31mrunway[m: s.[1;31mrunway[m ?? previous?.[1;31mrunway[m ?? "",
+[35msrc/server/plans.ts[m[36m:[m[32m250[m[36m:[m        `INSERT INTO strips (realcallsign, airport, bay, position, note, [1;31mrunway[m, sid_star, cleared_fl, assr, ifr_cleared, status, edits)
+[35msrc/server/plans.ts[m[36m:[m[32m254[m[36m:[m           [1;31mrunway[m = excluded.[1;31mrunway[m, sid_star = excluded.sid_star, cleared_fl = excluded.cleared_fl,
+[35msrc/server/plans.ts[m[36m:[m[32m264[m[36m:[m        strip.[1;31mrunway[m,
+[35msrc/server/plans.ts[m[36m:[m[32m289[m[36m:[m      [1;31mrunway[m: previous?.[1;31mrunway[m ?? "",
+[35msrc/server/plans.ts[m[36m:[m[32m325[m[36m:[m          [1;31mrunway[m: prev?.[1;31mrunway[m ?? "",
+[35msrc/shared/schemas.ts[m[36m:[m[32m76[m[36m:[m  [1;31mrunway[m: v.optional(v.pipe(v.string(), v.maxLength(16))),
+[35msrc/shared/schemas.ts[m[36m:[m[32m93[m[36m:[m  [1;31mrunway[ms: v.array(v.string()),

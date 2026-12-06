@@ -220,6 +220,17 @@ export class PlanStore {
     return [...this.strips.values()];
   }
 
+  stripsFor(realcallsign: string): Strip[] {
+    return [...this.strips.values()].filter((strip) => strip.realcallsign === realcallsign);
+  }
+
+  /** Remove one strip from memory and disk. Returns false if there was no such strip. */
+  deleteStrip(realcallsign: string, airport: string): boolean {
+    if (!this.strips.delete(stripKey(realcallsign, airport))) return false;
+    this.db.prepare("DELETE FROM strips WHERE realcallsign = ? AND airport = ?").run(realcallsign, airport);
+    return true;
+  }
+
   upsertStrip(s: Strip): Strip {
     const key = stripKey(s.realcallsign, s.airport);
     const previous = this.strips.get(key);

@@ -28,6 +28,7 @@ export type ServerMsg =
   | { t: "CONTROLLERS"; d: Position[] }
   | { t: "ATIS"; d: ATIS }
   | { t: "STRIPS"; strips: Strip[] }
+  | { t: "STRIP_DEL"; realcallsign: string; airport: string }
   | { t: "STATUS"; upstream: "up" | "down"; stale: boolean }
   | { t: "PONG" };
 

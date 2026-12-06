@@ -5,7 +5,9 @@ import { WebSocketServer, type WebSocket } from "ws";
 import sirv from "sirv";
 import * as v from "valibot";
 import { ClientMsg } from "../shared/protocol.ts";
-import type { Server } from "../shared/protocol.ts";
+import type { Plan, Server } from "../shared/protocol.ts";
+import type { Aircraft, FlightPlan, Strip } from "../shared/schemas.ts";
+import { distanceNM } from "../shared/units.ts";
 import { Cache } from "./cache.ts";
 import { PlanStore } from "./plans.ts";
 import { Fanout, type Client } from "./fanout.ts";
@@ -30,6 +32,45 @@ console.log(`[db] ${plans.plans.size} plans, ${plans.strips.size} strips restore
 // Restored plans carry timestamps from before the downtime; give them a fresh expiry window.
 plans.markAllSeen();
 
+/** An aircraft counts as arrived when it is on the ground this close to its arrival airport. */
+const ARRIVED_RADIUS_NM = 4;
+const normCode = (code: string | undefined) => (code ?? "").trim().toUpperCase();
+
+/** The aircraft flying a plan: by callsign first, then by the pilot's Roblox name (as PlanStore.touch does). */
+function aircraftFor(server: Server, key: string, plan: FlightPlan): Aircraft | undefined {
+  const fleet = cache.acft[server];
+  const direct = fleet.get(key);
+  if (direct) return direct;
+  const pilot = plan.robloxName.trim().toLowerCase();
+  if (!pilot) return undefined;
+  for (const [callsign, ac] of fleet) {
+    if (plans.plans.has(callsign)) continue;
+    if (ac.playerName.trim().toLowerCase() === pilot) return ac;
+  }
+  return undefined;
+}
+
+function hasArrived(old: Plan, strip: Strip): boolean {
+  if (strip.status === "LANDED") return true;
+  const airport = mapData.airports.find((a) => normCode(a.icao) === normCode(old.plan.arriving));
+  const ac = aircraftFor(old.server, old.plan.realcallsign, old.plan);
+  return !!airport && !!ac && ac.isOnGround === true && distanceNM(ac.position, airport) <= ARRIVED_RADIUS_NM;
+}
+
+/**
+ * A new plan replaces the old one for the same callsign. If the old flight had already arrived, its
+ * arrivals strip is finished with, so delete it instead of leaving its state to bleed into the next flight.
+ */
+function dropArrivedStrips(old: Plan) {
+  for (const strip of plans.stripsFor(old.plan.realcallsign)) {
+    if (strip.bay !== "arr" || normCode(strip.airport) !== normCode(old.plan.arriving)) continue;
+    if (!hasArrived(old, strip)) continue;
+    if (plans.deleteStrip(strip.realcallsign, strip.airport)) {
+      fan.sendAll({ t: "STRIP_DEL", realcallsign: strip.realcallsign, airport: strip.airport });
+    }
+  }
+}
+
 const upstream = new Upstream(
   {
     acft(server, rec, s) {
@@ -37,8 +78,11 @@ const upstream = new Upstream(
       plans.touch(server, rec);
     },
     plan(server, plan) {
+      const previous = plans.plans.get(plan.realcallsign || plan.callsign);
       const rec = plans.upsertPlan(server, plan);
       fan.sendServer(server, { t: "PLAN", plan: rec });
+      // After PLAN, so clients have already dropped the old arrival row and won't recreate its strip.
+      if (previous) dropArrivedStrips(previous);
     },
     controllers(list) {
       cache.controllers = list;

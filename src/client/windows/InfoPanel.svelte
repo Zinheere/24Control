@@ -1,6 +1,6 @@
 <script lang="ts">
   import { store } from "../store.svelte.ts";
-  import { distanceNM, gameKtToKt } from "../../shared/units.ts";
+  import { distanceNM } from "../../shared/units.ts";
 
   const ac = $derived(store.selectedAircraft);
   const plan = $derived(ac ? store.planFor(ac)?.plan : undefined);
@@ -31,7 +31,7 @@
       <div>{ac.aircraftType} · {ac.playerName}</div>
       <div>
         {ac.isOnGround ? "On ground" : `${Math.round(ac.altitude)} ft`} · HDG {Math.round(ac.heading)} ·
-        GS {Math.round(gameKtToKt(ac.groundSpeed))} kt · wind {ac.wind || "—"}
+        GS {Math.round(ac.groundSpeed)} kt · wind {ac.wind || "—"}
       </div>
       {#if plan}
         <div>{plan.departing}→{plan.arriving} · {plan.flightrules} · FL{plan.flightlevel}</div>

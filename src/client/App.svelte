@@ -10,6 +10,7 @@
   import StripBay from "./windows/StripBay.svelte";
   import InfoPanel from "./windows/InfoPanel.svelte";
   import TimerPanel from "./windows/TimerPanel.svelte";
+  import RunwayPanel from "./windows/RunwayPanel.svelte";
 
   const LS_SETTINGS = "24control.settings";
   const SETTING_DEFAULTS = {
@@ -362,6 +363,13 @@
     store.openWindow("settings");
   }
 
+  /** Runway config for the chosen airport, plus its top-down airports when on a CTR station. */
+  function openRunways() {
+    if (!icao) return;
+    const airports = selectedStation ? airportsForStation(selectedStation.station.position) : [];
+    store.openWindow("runways", icao, undefined, [...new Set([icao, ...airports])]);
+  }
+
   function openTimer() {
     const alreadyOpen = store.windows.some((win) => win.kind === "timer");
     store.openWindow("timer");
@@ -424,6 +432,7 @@
         <button disabled={!icao} onclick={() => openStationBay(bay)}>{label}</button>
       {/each}
     {/if}
+    <button disabled={!icao} onclick={openRunways}>Runways</button>
     <button onclick={() => store.openWindow("info")}>Info</button>
     <button onclick={openTimer}>Timer</button>
     <button onclick={disconnectToSetup}>Disconnect</button>
@@ -543,6 +552,8 @@
         <StripBay win={w} autoFillRunway={autoFillRunway} />
       {:else if w.kind === "info"}
         <InfoPanel />
+      {:else if w.kind === "runways"}
+        <RunwayPanel win={w} />
       {:else if w.kind === "settings"}
         <div class="settings">
           <section class="settings-options" aria-label="Display settings">
