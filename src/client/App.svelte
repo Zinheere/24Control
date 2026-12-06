@@ -9,7 +9,7 @@
   import Window from "./windows/Window.svelte";
   import StripBay from "./windows/StripBay.svelte";
   import InfoPanel from "./windows/InfoPanel.svelte";
-  import TimerPanel from "./TimerPanel.svelte";
+  import TimerPanel from "./windows/TimerPanel.svelte";
 
   const LS_SETTINGS = "24control.settings";
   const SETTING_DEFAULTS = {
