@@ -51,10 +51,6 @@ const GROUND_DIAGRAMS: Record<string, GroundDiagram> = {
     scale: 4.762732,
   },
 };
-/** Rasterise diagrams at up to this multiple of their natural size so they stay sharp when zoomed in. */
-const DIAGRAM_RASTER_SCALE = 4;
-const DIAGRAM_MAX_RASTER_PX = 8192;
-
 let COLOR = {
   bg: 0x192229,
   runway: 0xa6a6a6,
@@ -170,9 +166,9 @@ export class Scope {
   private leaderG = new Graphics();
   private groundLeaderG = new Graphics();
 
-  private mapSprite: Sprite;
-  private groundDiagramWorld = new Container();
-  private groundDiagramSprites: { sprite: Sprite; texture: Texture }[] = [];
+  private mapTerrainSvg: SVGSVGElement;
+  private mapTerrainTransform: SVGGElement;
+  private groundDiagramSvgs: { svg: SVGSVGElement; transform: SVGGElement; diagram: GroundDiagram }[] = [];
   private groundDiagramLoadId = 0;
   private mapOutlineSvg: SVGSVGElement;
   private mapOutlineTransform: SVGGElement;
@@ -180,6 +176,8 @@ export class Scope {
   private mapBounds?: AirportBounds;
   private lastOutlineViewport = "";
   private lastOutlineTransform = "";
+  private lastMapTerrainViewport = "";
+  private lastMapTerrainTransform = "";
   private diamondTex: Texture;
   private planeTex: Texture;
 
@@ -211,7 +209,7 @@ export class Scope {
 
   private cleanup: (() => void)[] = [];
 
-  private constructor(app: Application, host: HTMLElement, mapTexture: Texture, mapSvg: string) {
+  private constructor(app: Application, host: HTMLElement, mapSvg: string) {
     this.app = app;
     this.host = host;
 
@@ -231,6 +229,29 @@ export class Scope {
       throw new Error("Scope map SVG has an invalid viewBox");
     }
     this.mapViewBox = { x: viewBox[0], y: viewBox[1], width: viewBox[2], height: viewBox[3] };
+    this.mapTerrainSvg = document.createElementNS(SVG_NS, "svg");
+    this.mapTerrainSvg.setAttribute("aria-hidden", "true");
+    this.mapTerrainSvg.style.position = "absolute";
+    this.mapTerrainSvg.style.inset = "0";
+    this.mapTerrainSvg.style.width = "100%";
+    this.mapTerrainSvg.style.height = "100%";
+    this.mapTerrainSvg.style.overflow = "hidden";
+    this.mapTerrainSvg.style.pointerEvents = "none";
+    this.mapTerrainSvg.style.zIndex = "0";
+    this.mapTerrainTransform = document.createElementNS(SVG_NS, "g");
+    for (const child of Array.from(sourceRoot.children)) {
+      const clonedChild = child.cloneNode(true);
+      if (!(clonedChild instanceof SVGElement)) continue;
+      for (const path of clonedChild.querySelectorAll("path")) {
+        path.setAttribute("fill", `#${COLOR.islandFill.toString(16).padStart(6, "0")}`);
+        path.setAttribute("fill-opacity", "1");
+        path.setAttribute("stroke", "none");
+      }
+      this.mapTerrainTransform.appendChild(clonedChild);
+    }
+    this.mapTerrainSvg.appendChild(this.mapTerrainTransform);
+    host.appendChild(this.mapTerrainSvg);
+
     this.mapOutlineSvg = document.createElementNS(SVG_NS, "svg");
     this.mapOutlineSvg.setAttribute("aria-hidden", "true");
     this.mapOutlineSvg.style.position = "absolute";
@@ -239,7 +260,7 @@ export class Scope {
     this.mapOutlineSvg.style.height = "100%";
     this.mapOutlineSvg.style.overflow = "hidden";
     this.mapOutlineSvg.style.pointerEvents = "none";
-    this.mapOutlineSvg.style.zIndex = "1";
+    this.mapOutlineSvg.style.zIndex = "3";
     this.mapOutlineTransform = document.createElementNS(SVG_NS, "g");
     for (const child of Array.from(sourceRoot.children)) {
       const clonedChild = child.cloneNode(true);
@@ -287,10 +308,6 @@ export class Scope {
     const diamond = new Graphics().poly([0, -5, 5, 0, 0, 5, -5, 0]).stroke({ width: 1, color: 0xffffff });
     this.diamondTex = app.renderer.generateTexture(diamond);
 
-    this.mapSprite = new Sprite(mapTexture);
-    this.mapSprite.tint = COLOR.islandFill;
-    this.mapWorld.addChild(this.mapSprite);
-    this.mapWorld.addChild(this.groundDiagramWorld);
     this.trailWorld.addChild(this.trailG);
     this.labelLayer.addChild(this.leaderG);
     this.labelLayer.addChild(this.groundLeaderG);
@@ -320,18 +337,6 @@ export class Scope {
     if (!mapResponse.ok) throw new Error(`Failed to load scope map SVG: ${mapResponse.status}`);
     const mapSvg = await mapResponse.text();
     refreshScopeColors();
-    const mapTextureUrl = URL.createObjectURL(
-      new Blob([mapSvg.replace(/fill:#1c1c1c/gi, "fill:#ffffff")], { type: "image/svg+xml" }),
-    );
-    const mapImage = new Image();
-    mapImage.src = mapTextureUrl;
-    let mapTexture: Texture;
-    try {
-      await mapImage.decode();
-      mapTexture = Texture.from(mapImage);
-    } finally {
-      URL.revokeObjectURL(mapTextureUrl);
-    }
     const app = new Application();
     await app.init({
       resizeTo: host,
@@ -353,8 +358,11 @@ export class Scope {
       padding: 4,
       dynamicFill: true,
     });
+    app.canvas.style.position = "absolute";
+    app.canvas.style.inset = "0";
+    app.canvas.style.zIndex = "2";
     host.appendChild(app.canvas);
-    const scope = new Scope(app, host, mapTexture, mapSvg);
+    const scope = new Scope(app, host, mapSvg);
     scope.bindInput();
     app.ticker.add(() => scope.frame());
     bus.focus = (cs) => scope.focus(cs);
@@ -364,6 +372,7 @@ export class Scope {
   destroy() {
     for (const fn of this.cleanup) fn();
     this.clearGroundDiagrams();
+    this.mapTerrainSvg.remove();
     this.mapOutlineSvg.remove();
     this.app.destroy(true, { children: true });
   }
@@ -372,9 +381,6 @@ export class Scope {
 
   setMap(airports: Airport[], fixes: Fix[], bounds: AirportBounds) {
     this.mapBounds = bounds;
-    this.mapSprite.position.set(bounds.xMin, bounds.yMin);
-    this.mapSprite.width = bounds.xMax - bounds.xMin;
-    this.mapSprite.height = bounds.yMax - bounds.yMin;
     void this.loadGroundDiagrams(airports);
     for (const f of this.fixItems) {
       f.sprite?.destroy();
@@ -409,12 +415,8 @@ export class Scope {
   }
 
   private clearGroundDiagrams() {
-    this.groundDiagramWorld.removeChildren();
-    for (const item of this.groundDiagramSprites) {
-      item.sprite.destroy();
-      item.texture.destroy(true);
-    }
-    this.groundDiagramSprites = [];
+    for (const item of this.groundDiagramSvgs) item.svg.remove();
+    this.groundDiagramSvgs = [];
   }
 
   private async loadGroundDiagrams(airports: Airport[]) {
@@ -435,47 +437,25 @@ export class Scope {
         if (!viewBox || viewBox.length !== 4 || viewBox.slice(2).some((value) => !Number.isFinite(value) || value <= 0)) {
           throw new Error("Ground diagram has an invalid viewBox");
         }
+        if (loadId !== this.groundDiagramLoadId) continue;
 
-        const [, , width, height] = viewBox;
-        const rasterScale = Math.min(
-          DIAGRAM_RASTER_SCALE,
-          DIAGRAM_MAX_RASTER_PX / Math.max(width, height),
-        );
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.ceil(width * rasterScale));
-        canvas.height = Math.max(1, Math.ceil(height * rasterScale));
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("Ground diagram canvas is unavailable");
-
-        const blobUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-        const image = new Image();
-        try {
-          await new Promise<void>((resolve, reject) => {
-            image.onload = () => resolve();
-            image.onerror = () => reject(new Error("Ground diagram image failed to load"));
-            image.src = blobUrl;
-          });
-        } finally {
-          URL.revokeObjectURL(blobUrl);
+        const diagramSvg = document.createElementNS(SVG_NS, "svg");
+        diagramSvg.setAttribute("aria-hidden", "true");
+        diagramSvg.style.position = "absolute";
+        diagramSvg.style.inset = "0";
+        diagramSvg.style.width = "100%";
+        diagramSvg.style.height = "100%";
+        diagramSvg.style.overflow = "hidden";
+        diagramSvg.style.pointerEvents = "none";
+        diagramSvg.style.zIndex = "1";
+        const transform = document.createElementNS(SVG_NS, "g");
+        for (const child of Array.from(root.children)) {
+          const clonedChild = child.cloneNode(true);
+          if (clonedChild instanceof SVGElement) transform.appendChild(clonedChild);
         }
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-        if (loadId !== this.groundDiagramLoadId) {
-          canvas.width = 0;
-          canvas.height = 0;
-          continue;
-        }
-
-        const texture = Texture.from(canvas);
-        const sprite = new Sprite(texture);
-        sprite.position.set(
-          diagram.anchor.x - diagram.reference.x * diagram.scale,
-          diagram.anchor.y - diagram.reference.y * diagram.scale,
-        );
-        sprite.width = width * diagram.scale;
-        sprite.height = height * diagram.scale;
-        this.groundDiagramWorld.addChild(sprite);
-        this.groundDiagramSprites.push({ sprite, texture });
+        diagramSvg.appendChild(transform);
+        this.host.appendChild(diagramSvg);
+        this.groundDiagramSvgs.push({ svg: diagramSvg, transform, diagram });
       } catch (error) {
         console.error(`Unable to render ground diagram for ${airport.icao}:`, error);
       }
@@ -500,7 +480,9 @@ export class Scope {
   setThemeColors() {
     refreshScopeColors();
     this.app.renderer.background.color = COLOR.bg;
-    this.mapSprite.tint = COLOR.islandFill;
+    for (const path of this.mapTerrainTransform.querySelectorAll("path")) {
+      path.setAttribute("fill", `#${COLOR.islandFill.toString(16).padStart(6, "0")}`);
+    }
     for (const path of this.mapOutlineTransform.querySelectorAll("path")) {
       path.setAttribute("stroke", `#${COLOR.fix.toString(16).padStart(6, "0")}`);
     }
@@ -1007,6 +989,7 @@ export class Scope {
     this.mapWorld.position.set(this.ox, this.oy);
     this.mapWorld.scale.set(z);
     this.updateMapOutline(W, H, z);
+    this.updateGroundDiagrams(W, H, z);
     this.trailWorld.position.set(this.ox, this.oy);
     this.trailWorld.scale.set(z);
     this.updateFixTextScale();
@@ -1032,6 +1015,10 @@ export class Scope {
       this.mapOutlineSvg.setAttribute("viewBox", viewport);
       this.lastOutlineViewport = viewport;
     }
+    if (viewport !== this.lastMapTerrainViewport) {
+      this.mapTerrainSvg.setAttribute("viewBox", viewport);
+      this.lastMapTerrainViewport = viewport;
+    }
     const bounds = this.mapBounds;
     if (!bounds) return;
     const scaleX = ((bounds.xMax - bounds.xMin) / this.mapViewBox.width) * zoom;
@@ -1042,6 +1029,25 @@ export class Scope {
     if (transform !== this.lastOutlineTransform) {
       this.mapOutlineTransform.setAttribute("transform", transform);
       this.lastOutlineTransform = transform;
+    }
+    if (transform !== this.lastMapTerrainTransform) {
+      this.mapTerrainTransform.setAttribute("transform", transform);
+      this.lastMapTerrainTransform = transform;
+    }
+  }
+
+  private updateGroundDiagrams(width: number, height: number, zoom: number) {
+    const viewport = `0 0 ${width} ${height}`;
+    for (const item of this.groundDiagramSvgs) {
+      if (item.svg.getAttribute("viewBox") !== viewport) item.svg.setAttribute("viewBox", viewport);
+      const worldX = item.diagram.anchor.x - item.diagram.reference.x * item.diagram.scale;
+      const worldY = item.diagram.anchor.y - item.diagram.reference.y * item.diagram.scale;
+      const tx = worldX * zoom + this.ox;
+      const ty = worldY * zoom + this.oy;
+      item.transform.setAttribute(
+        "transform",
+        `matrix(${item.diagram.scale * zoom} 0 0 ${item.diagram.scale * zoom} ${tx} ${ty})`,
+      );
     }
   }
 
