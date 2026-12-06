@@ -28,7 +28,7 @@
     stripSize: [0.7, 1.6],
 
   };
-  const TOGGLE_DEFAULTS = { trafficAlerts: true, separationCircles: false };
+  const TOGGLE_DEFAULTS = { trafficAlerts: true, separationCircles: false, autoFillRunway: true };
   type Settings = typeof SETTING_DEFAULTS & typeof TOGGLE_DEFAULTS;
 
   /** Read saved settings from this device, ignoring anything missing or out of range. */
@@ -67,6 +67,7 @@
 
           trafficAlerts,
           separationCircles,
+          autoFillRunway,
         }),
       );
     } catch {
@@ -90,6 +91,7 @@
   let stripSize = $state(savedSettings.stripSize);
   let trafficAlerts = $state(savedSettings.trafficAlerts);
   let separationCircles = $state(savedSettings.separationCircles);
+  let autoFillRunway = $state(savedSettings.autoFillRunway);
 
   store.stripScale = savedSettings.stripSize;
   let activeScope: Scope | undefined;
@@ -242,6 +244,14 @@
     openTimer();
   }
 
+  function disconnectToSetup() {
+    stationSel = "";
+    store.selected = null;
+    store.clearWindows();
+    settingsOpen = false;
+    setupOpen = true;
+  }
+
   function openTimer() {
     const alreadyOpen = store.windows.some((win) => win.kind === "timer");
     store.openWindow("timer");
@@ -306,7 +316,7 @@
     {/if}
     <button onclick={() => store.openWindow("info")}>Info</button>
     <button onclick={openTimer}>Timer</button>
-    <button onclick={() => (setupOpen = true)}>Setup</button>
+    <button onclick={disconnectToSetup}>Disconnect</button>
     <button aria-expanded={settingsOpen} aria-controls="scope-settings" onclick={() => (settingsOpen = !settingsOpen)}>Settings</button>
     <span class="count">{store.acft.length} ac</span>
     {#if controlledWinds.length}
@@ -468,6 +478,18 @@
         />
         <span>Separation circles</span>
       </label>
+      <label class="toggle" for="auto-fill-runway" title="Use the ATIS runway for strips that do not have a manually assigned runway">
+        <input
+          id="auto-fill-runway"
+          type="checkbox"
+          checked={autoFillRunway}
+          onchange={(event) => {
+            autoFillRunway = event.currentTarget.checked;
+            saveSettings();
+          }}
+        />
+        <span>Auto-fill runways from ATIS</span>
+      </label>
 
     </div>
   {/if}
@@ -537,7 +559,7 @@
   {#each store.windows as w (w.id)}
     <Window win={w}>
       {#if w.kind === "strips"}
-        <StripBay win={w} />
+        <StripBay win={w} autoFillRunway={autoFillRunway} />
       {:else if w.kind === "info"}
         <InfoPanel />
       {:else}

@@ -5,7 +5,7 @@
   import type { Plan } from "../../shared/protocol.ts";
   import type { AircraftItem, Bay, FlightPlan, Strip, StripEdits } from "../../shared/schemas.ts";
 
-  let { win }: { win: WinState } = $props();
+  let { win, autoFillRunway }: { win: WinState; autoFillRunway: boolean } = $props();
 
   /** Enroute strips: aircraft within this range of the airport whose plan touches neither end. */
   const ENROUTE_RANGE_NM = 60;
@@ -30,7 +30,7 @@
     { key: "aircraft", label: "Acft", width: 60, max: 16 },
     { key: "status", label: "Status", width: 96 },
     { key: "departing", label: "Dep", width: 30, max: 8, tight: true },
-    { key: "arriving", label: "Arr", width: 30, max: 8, tight: true },
+    { key: "arriving", label: "Arr", width: 34, max: 8, tight: true },
     { key: "runway", label: "Runway", width: 62, max: 16 },
     { key: "sidStar", label: "SID/STAR", width: 92, max: 64 },
     { key: "clearedFl", label: "Cleared FL", width: 62, max: 8 },
@@ -180,15 +180,38 @@
     return key === "route" && value === "N/A" ? "" : value;
   }
 
+  function atisRunway(airportCode: string): string {
+    const airport = airportsByCode.get(airportCode);
+    const content = store.atis[airportCode]?.content ?? "";
+    if (!airport || !content) return "";
+    const runwayIds = airport.runways
+      .flatMap((runway) => runway.split("/"))
+      .sort((a, b) => b.length - a.length)
+      .map((runway) => runway.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (!runwayIds.length) return "";
+    const pattern = new RegExp(
+      `\\b(?:RWY|RUNWAYS?)\\b\\s*(?:IN\\s+USE\\s*[:,-]?\\s*)?[:#-]?\\s*(${runwayIds.join("|")})\\b`,
+      "i",
+    );
+    return pattern.exec(content)?.[1]?.toUpperCase() ?? "";
+  }
+
   /** What the field currently holds: the strip's own value, or the plan value unless overridden. */
-  function rawValue(p: FlightPlan, st: Strip | undefined, key: EditKey): string {
+  function rawValue(p: FlightPlan, st: Strip | undefined, key: EditKey, airportCode?: string): string {
     if (isPlanKey(key)) return st?.edits?.[key] ?? planValue(p, key);
+    if (key === "runway") return st?.runway || (autoFillRunway && airportCode ? atisRunway(airportCode) : "");
     return st?.[key] ?? "";
   }
 
-  function shownValue(p: FlightPlan, st: Strip | undefined, key: EditKey, emergency = false): string {
+  function shownValue(
+    p: FlightPlan,
+    st: Strip | undefined,
+    key: EditKey,
+    emergency = false,
+    airportCode?: string,
+  ): string {
     if (key === "assr" && emergency) return "7700";
-    const raw = rawValue(p, st, key);
+    const raw = rawValue(p, st, key, airportCode);
     if (!raw) return "—";
     return key === "flightlevel" && /^\d+$/.test(raw) ? `FL${raw}` : raw;
   }
@@ -283,7 +306,7 @@
     editing = null;
     if (input.dataset.cancel === "1") return;
     const next = input.value.replace(/\s*[\r\n]+\s*/g, " ").trim();
-    if (next === rawValue(r.p, r.st, key)) return;
+    if (next === rawValue(r.p, r.st, key, r.airport)) return;
     if (isPlanKey(key)) {
       const edits: StripEdits = { ...(r.st?.edits ?? {}) };
       if (next === "" || next === planValue(r.p, key)) delete edits[key];
@@ -449,14 +472,14 @@
                     use:focusSelect
                     aria-label={column.label}
                     maxlength={column.max}
-                    value={rawValue(r.p, r.st, key)}
+                    value={rawValue(r.p, r.st, key, r.airport)}
                     onclick={stop}
                     onkeydown={editKeydown}
                     onblur={(e) => finishEdit(e.currentTarget, r, i, key)}
                   />
                 {:else}
-                  <span class:dim={!r.ac?.isEmergencyOccuring && !rawValue(r.p, r.st, key)}>
-                    {shownValue(r.p, r.st, key, r.ac?.isEmergencyOccuring)}
+                  <span class:dim={!r.ac?.isEmergencyOccuring && !rawValue(r.p, r.st, key, r.airport)}>
+                    {shownValue(r.p, r.st, key, r.ac?.isEmergencyOccuring, r.airport)}
                   </span>
                 {/if}
               </td>
@@ -521,6 +544,9 @@
     padding-left: 0;
     padding-right: 0;
     text-align: center;
+  }
+  td[data-field="arriving"] {
+    padding-right: calc(4px * var(--s, 1));
   }
   td.tight input {
     padding: calc(2px * var(--s, 1)) 0;
