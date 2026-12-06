@@ -30,6 +30,31 @@ const ALERT_SEPARATION_NM = 0.5;
 const VERTICAL_SEPARATION_FT = 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+/**
+ * Airport ground diagrams drawn over the island fill. The SVG is placed in world studs:
+ * `reference` is pinned to the airport `anchor`, and one SVG unit is `scale` studs.
+ */
+interface GroundDiagram {
+  url: string;
+  /** World studs corresponding to the SVG reference point. */
+  anchor: { x: number; y: number };
+  /** SVG viewBox point pinned to anchor. */
+  reference: { x: number; y: number };
+  scale: number;
+}
+
+const GROUND_DIAGRAMS: Record<string, GroundDiagram> = {
+  IRFD: {
+    url: new URL("../airports/irfd.svg", import.meta.url).href,
+    anchor: { x: -2881, y: 20064 },
+    reference: { x: 72.234, y: 64.081 },
+    scale: 4.762732,
+  },
+};
+/** Rasterise diagrams at up to this multiple of their natural size so they stay sharp when zoomed in. */
+const DIAGRAM_RASTER_SCALE = 4;
+const DIAGRAM_MAX_RASTER_PX = 8192;
+
 let COLOR = {
   bg: 0x192229,
   runway: 0xa6a6a6,
@@ -146,6 +171,9 @@ export class Scope {
   private groundLeaderG = new Graphics();
 
   private mapSprite: Sprite;
+  private groundDiagramWorld = new Container();
+  private groundDiagramSprites: { sprite: Sprite; texture: Texture }[] = [];
+  private groundDiagramLoadId = 0;
   private mapOutlineSvg: SVGSVGElement;
   private mapOutlineTransform: SVGGElement;
   private mapViewBox: { x: number; y: number; width: number; height: number };
@@ -262,6 +290,7 @@ export class Scope {
     this.mapSprite = new Sprite(mapTexture);
     this.mapSprite.tint = COLOR.islandFill;
     this.mapWorld.addChild(this.mapSprite);
+    this.mapWorld.addChild(this.groundDiagramWorld);
     this.trailWorld.addChild(this.trailG);
     this.labelLayer.addChild(this.leaderG);
     this.labelLayer.addChild(this.groundLeaderG);
@@ -334,6 +363,7 @@ export class Scope {
 
   destroy() {
     for (const fn of this.cleanup) fn();
+    this.clearGroundDiagrams();
     this.mapOutlineSvg.remove();
     this.app.destroy(true, { children: true });
   }
@@ -345,6 +375,7 @@ export class Scope {
     this.mapSprite.position.set(bounds.xMin, bounds.yMin);
     this.mapSprite.width = bounds.xMax - bounds.xMin;
     this.mapSprite.height = bounds.yMax - bounds.yMin;
+    void this.loadGroundDiagrams(airports);
     for (const f of this.fixItems) {
       f.sprite?.destroy();
       f.text.destroy();
@@ -374,6 +405,80 @@ export class Scope {
       const spanY = Math.max(1, bounds.yMax - bounds.yMin);
       const zoom = Math.min(this.app.screen.width / spanX, this.app.screen.height / spanY) * 0.9;
       this.centerOn((bounds.xMin + bounds.xMax) / 2, (bounds.yMin + bounds.yMax) / 2, zoom);
+    }
+  }
+
+  private clearGroundDiagrams() {
+    this.groundDiagramWorld.removeChildren();
+    for (const item of this.groundDiagramSprites) {
+      item.sprite.destroy();
+      item.texture.destroy(true);
+    }
+    this.groundDiagramSprites = [];
+  }
+
+  private async loadGroundDiagrams(airports: Airport[]) {
+    const loadId = ++this.groundDiagramLoadId;
+    this.clearGroundDiagrams();
+
+    for (const airport of airports) {
+      const diagram = GROUND_DIAGRAMS[airport.icao];
+      if (!diagram) continue;
+
+      try {
+        const response = await fetch(diagram.url);
+        if (!response.ok) throw new Error(`Failed to load ground diagram: ${response.status}`);
+        const svg = await response.text();
+        const source = new DOMParser().parseFromString(svg, "image/svg+xml");
+        const root = source.documentElement;
+        const viewBox = root.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+        if (!viewBox || viewBox.length !== 4 || viewBox.slice(2).some((value) => !Number.isFinite(value) || value <= 0)) {
+          throw new Error("Ground diagram has an invalid viewBox");
+        }
+
+        const [, , width, height] = viewBox;
+        const rasterScale = Math.min(
+          DIAGRAM_RASTER_SCALE,
+          DIAGRAM_MAX_RASTER_PX / Math.max(width, height),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.ceil(width * rasterScale));
+        canvas.height = Math.max(1, Math.ceil(height * rasterScale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Ground diagram canvas is unavailable");
+
+        const blobUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        const image = new Image();
+        try {
+          await new Promise<void>((resolve, reject) => {
+            image.onload = () => resolve();
+            image.onerror = () => reject(new Error("Ground diagram image failed to load"));
+            image.src = blobUrl;
+          });
+        } finally {
+          URL.revokeObjectURL(blobUrl);
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+        if (loadId !== this.groundDiagramLoadId) {
+          canvas.width = 0;
+          canvas.height = 0;
+          continue;
+        }
+
+        const texture = Texture.from(canvas);
+        const sprite = new Sprite(texture);
+        sprite.position.set(
+          diagram.anchor.x - diagram.reference.x * diagram.scale,
+          diagram.anchor.y - diagram.reference.y * diagram.scale,
+        );
+        sprite.width = width * diagram.scale;
+        sprite.height = height * diagram.scale;
+        this.groundDiagramWorld.addChild(sprite);
+        this.groundDiagramSprites.push({ sprite, texture });
+      } catch (error) {
+        console.error(`Unable to render ground diagram for ${airport.icao}:`, error);
+      }
     }
   }
 
