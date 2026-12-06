@@ -166,6 +166,7 @@
   function defaultStatus(): string {
     if (win.bay === "dep") return "PARKED";
     if (win.bay === "arr") return "INBOUND";
+    if (win.bay === "enr") return "AIRBORNE";
     return "";
   }
 

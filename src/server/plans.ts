@@ -129,16 +129,38 @@ export class PlanStore {
     return rec;
   }
 
-  /** Mark plans whose aircraft appear in the latest ACFT_DATA. Flushed to disk by flush(). */
+  /**
+   * Mark plans whose aircraft appear in the latest ACFT_DATA. Flushed to disk by flush().
+   * A plan matches by in-game callsign first. A plan filed under a different callsign falls back to
+   * the newest such plan from the same Roblox user, mirroring the client's planFor() so both agree.
+   */
   touch(server: Server, aircraft: Map<string, Aircraft>) {
     const now = Date.now();
-    for (const callsign of aircraft.keys()) {
-      const p = this.plans.get(callsign);
-      if (p && p.server === server) {
-        p.lastSeenAt = now;
-        this.dirtySeen.add(callsign);
-      }
+    const mark = (key: string, p: Plan) => {
+      p.lastSeenAt = now;
+      this.dirtySeen.add(key);
+    };
+
+    const pilots = new Set<string>();
+    for (const ac of aircraft.values()) {
+      const name = ac.playerName.trim().toLowerCase();
+      if (name) pilots.add(name);
     }
+
+    // For each pilot currently flying, the newest plan that doesn't match any aircraft by callsign.
+    const byPilot = new Map<string, [string, Plan]>();
+    for (const [key, p] of this.plans) {
+      if (p.server !== server) continue;
+      if (aircraft.has(key)) {
+        mark(key, p);
+        continue;
+      }
+      const pilot = p.plan.robloxName.trim().toLowerCase();
+      if (!pilot || !pilots.has(pilot)) continue;
+      const best = byPilot.get(pilot);
+      if (!best || p.receivedAt > best[1].receivedAt) byPilot.set(pilot, [key, p]);
+    }
+    for (const [key, p] of byPilot.values()) mark(key, p);
   }
 
   flush() {
@@ -151,11 +173,28 @@ export class PlanStore {
     this.dirtySeen.clear();
   }
 
-  /** Remove plans whose aircraft has been missing for longer than maxAgeMs. Returns removed callsigns. */
-  purge(maxAgeMs: number): string[] {
+  /**
+   * Restart every plan's expiry clock. Used at boot and when upstream reconnects, so time spent
+   * offline is not counted as time the aircraft was missing.
+   */
+  markAllSeen() {
+    const now = Date.now();
+    for (const [k, p] of this.plans) {
+      p.lastSeenAt = now;
+      this.dirtySeen.add(k);
+    }
+  }
+
+  /**
+   * Remove plans whose aircraft has been missing for longer than maxAgeMs. Returns removed callsigns.
+   * canPurge(server) lets the caller hold plans back while that server's aircraft feed is down or stale,
+   * since a plan can't be marked as seen without live data.
+   */
+  purge(maxAgeMs: number, canPurge: (server: Server) => boolean = () => true): string[] {
     const cutoff = Date.now() - maxAgeMs;
     const removed: string[] = [];
     for (const [k, p] of this.plans) {
+      if (!canPurge(p.server)) continue;
       if ((p.lastSeenAt ?? p.receivedAt) < cutoff) removed.push(k);
     }
     if (!removed.length) return removed;
@@ -228,7 +267,7 @@ export class PlanStore {
     const previous = this.strips.get(stripKey(realcallsign, airport));
     if (previous?.assr) return undefined;
     const sharedAssr = [...this.strips.values()].find((strip) => strip.realcallsign === realcallsign && strip.assr)?.assr;
-    const defaultStatus = bay === "dep" ? "PARKED" : bay === "arr" ? "INBOUND" : "";
+    const defaultStatus = bay === "dep" ? "PARKED" : bay === "arr" ? "INBOUND" : bay === "enr" ? "AIRBORNE" : "";
     const savedStatus = previous?.status ?? "";
     return this.upsertStrip({
       realcallsign,

@@ -27,6 +27,8 @@ const mapData = loadMapData(join(ROOT, "data"));
 const mapJson = JSON.stringify(mapData);
 console.log(`[data] ${mapData.airports.length} airports, ${mapData.fixes.length} fixes`);
 console.log(`[db] ${plans.plans.size} plans, ${plans.strips.size} strips restored`);
+// Restored plans carry timestamps from before the downtime; give them a fresh expiry window.
+plans.markAllSeen();
 
 const upstream = new Upstream(
   {
@@ -48,6 +50,8 @@ const upstream = new Upstream(
     },
     status(up) {
       cache.upstream = up ? "up" : "down";
+      // Time spent offline must not count as time the aircraft were missing.
+      if (up) plans.markAllSeen();
       for (const s of ["main", "event"] as const) fan.sendServer(s, fan.status(s));
     },
   },
@@ -156,8 +160,12 @@ const reaper = setInterval(() => {
 // ---------- Timers ----------
 const tickTimer = fan.start();
 const flushTimer = setInterval(() => plans.flush(), 10_000);
+// Only purge a server's plans while its aircraft feed is live. Plans are marked as seen from that feed,
+// so during an outage (or before the first message after boot/reconnect) an absent aircraft proves nothing.
+const feedIsFresh = (server: Server) =>
+  cache.upstream === "up" && cache.lastAt[server] > 0 && !cache.isStale(server);
 const purgeTimer = setInterval(() => {
-  for (const callsign of plans.purge(PLAN_TTL_MS)) fan.sendAll({ t: "PLAN_DEL", realcallsign: callsign });
+  for (const callsign of plans.purge(PLAN_TTL_MS, feedIsFresh)) fan.sendAll({ t: "PLAN_DEL", realcallsign: callsign });
 }, 60_000);
 
 http.listen(PORT, () => {
