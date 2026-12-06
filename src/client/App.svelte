@@ -348,8 +348,8 @@
           {/each}
         </select>
         <div class="setup-actions">
-          <button class="start-button" disabled={!stationOptions.some((row) => row.key === stationSel)} onclick={startAtStation}>Start</button>
           <button onclick={startAsObserver}>Observer</button>
+          <button class="start-button" disabled={!stationOptions.some((row) => row.key === stationSel)} onclick={startAtStation}>Start</button>
         </div>
       </div>
     </div>
