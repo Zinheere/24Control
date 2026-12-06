@@ -558,15 +558,15 @@
     cursor: grab;
   }
   tbody tr:hover {
-    background: #202020;
+    background: var(--strip-hover-surface);
   }
   tbody tr.selected {
     border-left-color: var(--strip-color);
-    background: #242424;
+    background: var(--strip-selected-surface);
   }
   tbody tr.emergency {
     border-left-color: var(--strip-color);
-    background: #3a1c1c;
+    background: var(--strip-emergency-surface);
   }
   tbody tr.dragging {
     opacity: 0.4;

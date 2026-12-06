@@ -30,7 +30,7 @@ const ALERT_SEPARATION_NM = 0.5;
 const VERTICAL_SEPARATION_FT = 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-const COLOR = {
+let COLOR = {
   bg: 0x192229,
   runway: 0xa6a6a6,
   fix: 0xffdd00,
@@ -41,7 +41,30 @@ const COLOR = {
   emergency: 0xff4d4d,
   alert: 0xff3b3b,
   warn: 0xffd400,
+  islandFill: 0x1c1c1c,
 };
+
+function cssColor(variable: string, fallback: number): number {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
+  const match = /^#([\da-f]{6})$/i.exec(value);
+  return match ? Number.parseInt(match[1], 16) : fallback;
+}
+
+function refreshScopeColors() {
+  COLOR = {
+    bg: cssColor("--radar-background", 0x192229),
+    runway: cssColor("--radar-primary", 0xa6a6a6),
+    fix: cssColor("--radar-secondary", 0xffdd00),
+    trail: cssColor("--arrival-tag", 0x49d0fd),
+    target: cssColor("--arrival-tag", 0x49d0fd),
+    ground: cssColor("--radar-primary", 0xa6a6a6),
+    selected: cssColor("--departure-tag", 0xffec1f),
+    emergency: cssColor("--scope-emergency", 0xff4d4d),
+    alert: cssColor("--scope-alert", 0xff3b3b),
+    warn: cssColor("--scope-warning", 0xffd400),
+    islandFill: cssColor("--island-fill", 0x1c1c1c),
+  };
+}
 
 interface Snap {
   x: number;
@@ -195,7 +218,7 @@ export class Scope {
       for (const path of clonedChild.querySelectorAll("path")) {
         path.removeAttribute("style");
         path.setAttribute("fill", "none");
-        path.setAttribute("stroke", "#ffdd00");
+        path.setAttribute("stroke", `#${COLOR.fix.toString(16).padStart(6, "0")}`);
         path.setAttribute("stroke-width", "1");
         path.setAttribute("stroke-linejoin", "round");
         path.setAttribute("vector-effect", "non-scaling-stroke");
@@ -236,6 +259,7 @@ export class Scope {
     this.diamondTex = app.renderer.generateTexture(diamond);
 
     this.mapSprite = new Sprite(mapTexture);
+    this.mapSprite.tint = COLOR.islandFill;
     this.mapWorld.addChild(this.mapSprite);
     this.trailWorld.addChild(this.trailG);
     this.labelLayer.addChild(this.leaderG);
@@ -262,9 +286,22 @@ export class Scope {
 
   static async create(host: HTMLElement): Promise<Scope> {
     const mapUrl = new URL("../world-map.svg", import.meta.url).href;
-    const [mapTexture, mapResponse] = await Promise.all([Assets.load<Texture>(mapUrl), fetch(mapUrl)]);
+    const mapResponse = await fetch(mapUrl);
     if (!mapResponse.ok) throw new Error(`Failed to load scope map SVG: ${mapResponse.status}`);
     const mapSvg = await mapResponse.text();
+    refreshScopeColors();
+    const mapTextureUrl = URL.createObjectURL(
+      new Blob([mapSvg.replace(/fill:#1c1c1c/gi, "fill:#ffffff")], { type: "image/svg+xml" }),
+    );
+    const mapImage = new Image();
+    mapImage.src = mapTextureUrl;
+    let mapTexture: Texture;
+    try {
+      await mapImage.decode();
+      mapTexture = Texture.from(mapImage);
+    } finally {
+      URL.revokeObjectURL(mapTextureUrl);
+    }
     const app = new Application();
     await app.init({
       resizeTo: host,
@@ -352,6 +389,23 @@ export class Scope {
     for (const path of this.mapOutlineTransform.querySelectorAll("path")) {
       path.setAttribute("stroke-width", String(strokeWidth));
     }
+  }
+
+  setThemeColors() {
+    refreshScopeColors();
+    this.app.renderer.background.color = COLOR.bg;
+    this.mapSprite.tint = COLOR.islandFill;
+    for (const path of this.mapOutlineTransform.querySelectorAll("path")) {
+      path.setAttribute("stroke", `#${COLOR.fix.toString(16).padStart(6, "0")}`);
+    }
+    for (const item of this.fixItems) {
+      const tint = item.type === "apt" ? COLOR.runway : COLOR.fix;
+      if (item.sprite) item.sprite.tint = tint;
+      item.text.tint = tint;
+    }
+    for (const track of this.tracks.values()) track.label.tint = COLOR.target;
+    for (const label of this.measureLabels) label.tint = COLOR.selected;
+    this.trailsDirty = true;
   }
 
   setVectorDuration(seconds: number) {

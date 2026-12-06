@@ -1,14 +1,12 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
 
-  const LS_SOUND = "24control.timerSound";
   const presets = [15, 30, 60];
   let durationSeconds = $state(30);
   let remainingSeconds = $state(30);
   let customSeconds = $state<number | undefined>(90);
   let running = $state(false);
   let paused = $state(false);
-  let soundOn = $state(loadSound());
   let deadline = 0;
   let intervalId: number | undefined;
   let audio: AudioContext | undefined;
@@ -16,22 +14,6 @@
   const customIsValid = $derived(
     typeof customSeconds === "number" && Number.isSafeInteger(customSeconds) && customSeconds > 0,
   );
-
-  function loadSound(): boolean {
-    try {
-      return localStorage.getItem(LS_SOUND) !== "off";
-    } catch {
-      return true;
-    }
-  }
-
-  function saveSound() {
-    try {
-      localStorage.setItem(LS_SOUND, soundOn ? "on" : "off");
-    } catch {
-      /* storage full or unavailable */
-    }
-  }
 
   /** Browsers only allow audio after a user gesture, so this runs when the timer is started. */
   function unlockAudio() {
@@ -45,7 +27,7 @@
 
   /** Three short beeps. */
   function ping() {
-    if (!soundOn || !audio) return;
+    if (!audio) return;
     const start = audio.currentTime + 0.02;
     for (let i = 0; i < 3; i++) {
       const t = start + i * 0.28;
@@ -146,17 +128,6 @@
   <div class="actions">
     <button onclick={toggleTimer}>{running ? "Pause" : paused ? "Resume" : "Start"}</button>
     <button onclick={() => setDuration(durationSeconds)}>Reset</button>
-    <label class="sound" title="Play a ping when the timer finishes">
-      <input
-        type="checkbox"
-        bind:checked={soundOn}
-        onchange={() => {
-          saveSound();
-          if (soundOn) unlockAudio();
-        }}
-      />
-      <span>Sound</span>
-    </label>
   </div>
 </section>
 
@@ -191,21 +162,11 @@
   .presets button.selected,
   .presets input.selected {
     border-color: var(--departure-tag);
-    background: #34321d;
+    background: var(--setup-accent-surface);
   }
   .presets input {
     width: 0;
     box-sizing: border-box;
     padding: 2px 4px;
-  }
-  .sound {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-  .sound input {
-    margin: 0;
   }
 </style>

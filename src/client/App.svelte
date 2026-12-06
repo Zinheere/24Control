@@ -18,7 +18,6 @@
     vectorDurationSeconds: 30,
     historyDurationSeconds: 30,
     stripSize: 1,
-
   };
   const SETTING_RANGES: Record<keyof typeof SETTING_DEFAULTS, [number, number]> = {
     scopeTextSize: [8, 24],
@@ -26,14 +25,90 @@
     vectorDurationSeconds: [10, 60],
     historyDurationSeconds: [10, 60],
     stripSize: [0.7, 1.6],
-
   };
   const TOGGLE_DEFAULTS = { trafficAlerts: true, separationCircles: false, autoFillRunway: true };
-  type Settings = typeof SETTING_DEFAULTS & typeof TOGGLE_DEFAULTS;
+  const THEME_DEFAULTS = {
+    "--radar-background": "#192229",
+    "--radar-primary": "#a6a6a6",
+    "--radar-secondary": "#ffdd00",
+    "--departure-tag": "#ffec1f",
+    "--arrival-tag": "#49d0fd",
+    "--island-fill": "#1c1c1c",
+    "--interface-primary": "#000000",
+    "--interface-secondary": "#171717",
+    "--text-primary": "#eeeeee",
+    "--text-secondary": "#c2c2c2",
+    "--ui-border": "#414141",
+    "--scope-alert": "#ff3b3b",
+    "--scope-warning": "#ffd400",
+    "--scope-emergency": "#ff4d4d",
+    "--warning-color": "#ffa31a",
+    "--surface-hover": "#242424",
+    "--strip-hover-surface": "#202020",
+    "--strip-selected-surface": "#242424",
+    "--strip-emergency-surface": "#3a1c1c",
+    "--alert-surface": "#3d2a0a",
+    "--critical-surface": "#4a1414",
+    "--alert-flash-surface": "#6b1d1d",
+    "--status-error-surface": "#5c1f1f",
+    "--status-warning-surface": "#5c4a1f",
+    "--status-success-surface": "#23452d",
+    "--status-selected-surface": "#4a4524",
+    "--setup-accent-surface": "#34321d",
+    "--status-error-text": "#ff6b6b",
+  } as const;
+  type ThemeColorKey = keyof typeof THEME_DEFAULTS;
+  type ThemeColors = Record<ThemeColorKey, string>;
+  const THEME_GROUPS: { label: string; fields: { key: ThemeColorKey; label: string }[] }[] = [
+    {
+      label: "Scope",
+      fields: [
+        { key: "--radar-background", label: "Scope background" },
+        { key: "--radar-primary", label: "Runways and airports" },
+        { key: "--radar-secondary", label: "Fixes and island outline" },
+        { key: "--departure-tag", label: "Selected / departure" },
+        { key: "--arrival-tag", label: "Targets / arrival / trails" },
+        { key: "--island-fill", label: "Island fill" },
+        { key: "--scope-alert", label: "Conflict alert" },
+        { key: "--scope-warning", label: "Conflict warning" },
+        { key: "--scope-emergency", label: "Emergency aircraft" },
+      ],
+    },
+    {
+      label: "Interface",
+      fields: [
+        { key: "--interface-primary", label: "Main surface" },
+        { key: "--interface-secondary", label: "Secondary surface" },
+        { key: "--text-primary", label: "Primary text" },
+        { key: "--text-secondary", label: "Secondary text" },
+        { key: "--ui-border", label: "Borders" },
+        { key: "--surface-hover", label: "Button hover" },
+        { key: "--strip-hover-surface", label: "Strip hover" },
+        { key: "--strip-selected-surface", label: "Selected strip" },
+        { key: "--strip-emergency-surface", label: "Emergency strip" },
+      ],
+    },
+    {
+      label: "Status and alerts",
+      fields: [
+        { key: "--warning-color", label: "Warning accent" },
+        { key: "--alert-surface", label: "Warning background" },
+        { key: "--critical-surface", label: "Alert background" },
+        { key: "--alert-flash-surface", label: "Alert flash" },
+        { key: "--status-error-surface", label: "Error banner" },
+        { key: "--status-warning-surface", label: "Warning banner" },
+        { key: "--status-success-surface", label: "Update banner" },
+        { key: "--status-selected-surface", label: "Selected station" },
+        { key: "--setup-accent-surface", label: "Primary action" },
+        { key: "--status-error-text", label: "Error text" },
+      ],
+    },
+  ];
+  type Settings = typeof SETTING_DEFAULTS & typeof TOGGLE_DEFAULTS & { themeColors: ThemeColors };
 
   /** Read saved settings from this device, ignoring anything missing or out of range. */
   function loadSettings(): Settings {
-    const settings: Settings = { ...SETTING_DEFAULTS, ...TOGGLE_DEFAULTS };
+    const settings: Settings = { ...SETTING_DEFAULTS, ...TOGGLE_DEFAULTS, themeColors: { ...THEME_DEFAULTS } };
     try {
       const raw = localStorage.getItem(LS_SETTINGS);
       const saved: unknown = raw ? JSON.parse(raw) : null;
@@ -46,6 +121,15 @@
         for (const key of Object.keys(TOGGLE_DEFAULTS) as (keyof typeof TOGGLE_DEFAULTS)[]) {
           const value = (saved as Record<string, unknown>)[key];
           if (typeof value === "boolean") settings[key] = value;
+        }
+        const theme = (saved as Record<string, unknown>).themeColors;
+        if (typeof theme === "object" && theme !== null) {
+          for (const group of THEME_GROUPS) {
+            for (const { key } of group.fields) {
+              const value = (theme as Record<string, unknown>)[key];
+              if (typeof value === "string" && /^#[\da-f]{6}$/i.test(value)) settings.themeColors[key] = value;
+            }
+          }
         }
       }
     } catch (error) {
@@ -68,6 +152,7 @@
           trafficAlerts,
           separationCircles,
           autoFillRunway,
+          themeColors,
         }),
       );
     } catch {
@@ -82,7 +167,6 @@
   let airportSel = $state("");
   let stationSel = $state("");
   let setupOpen = $state(true);
-  let settingsOpen = $state(false);
   let updateAvailable = $state(false);
   let scopeTextSize = $state(savedSettings.scopeTextSize);
   let islandOutlineWidth = $state(savedSettings.islandOutlineWidth);
@@ -92,10 +176,31 @@
   let trafficAlerts = $state(savedSettings.trafficAlerts);
   let separationCircles = $state(savedSettings.separationCircles);
   let autoFillRunway = $state(savedSettings.autoFillRunway);
+  let themeColors = $state({ ...savedSettings.themeColors });
 
   store.stripScale = savedSettings.stripSize;
   let activeScope: Scope | undefined;
   let onlineStationsElement: HTMLElement;
+  function applyThemeToDocument(colors: ThemeColors) {
+    for (const group of THEME_GROUPS) {
+      for (const { key } of group.fields) document.documentElement.style.setProperty(key, colors[key]);
+    }
+  }
+  applyThemeToDocument(savedSettings.themeColors);
+
+  function setThemeColor(key: ThemeColorKey, value: string) {
+    themeColors = { ...themeColors, [key]: value };
+    document.documentElement.style.setProperty(key, value);
+    activeScope?.setThemeColors();
+    saveSettings();
+  }
+
+  function resetTheme() {
+    themeColors = { ...THEME_DEFAULTS };
+    applyThemeToDocument(THEME_DEFAULTS);
+    activeScope?.setThemeColors();
+    saveSettings();
+  }
 
   async function checkForUpdate() {
     try {
@@ -248,8 +353,11 @@
     stationSel = "";
     store.selected = null;
     store.clearWindows();
-    settingsOpen = false;
     setupOpen = true;
+  }
+
+  function openSettings() {
+    store.openWindow("settings");
   }
 
   function openTimer() {
@@ -317,7 +425,7 @@
     <button onclick={() => store.openWindow("info")}>Info</button>
     <button onclick={openTimer}>Timer</button>
     <button onclick={disconnectToSetup}>Disconnect</button>
-    <button aria-expanded={settingsOpen} aria-controls="scope-settings" onclick={() => (settingsOpen = !settingsOpen)}>Settings</button>
+    <button onclick={openSettings}>Settings</button>
     <span class="count">{store.acft.length} ac</span>
     {#if controlledWinds.length}
       <span class="winds" title={controlledWinds.map((w) => `${w.code} ${w.wind ?? "—"}`).join("  ")}>
@@ -362,135 +470,6 @@
           <button class="start-button" disabled={!stationOptions.some((row) => row.key === stationSel)} onclick={startAtStation}>Start</button>
         </div>
       </div>
-    </div>
-  {/if}
-
-  {#if settingsOpen}
-    <div class="settings" id="scope-settings" role="dialog" aria-label="Scope settings">
-      <label for="scope-text-size">
-        <span>Scope text size</span>
-        <output>{scopeTextSize}px</output>
-      </label>
-      <input
-        id="scope-text-size"
-        type="range"
-        min="8"
-        max="24"
-        step="1"
-        value={scopeTextSize}
-        oninput={(event) => {
-          scopeTextSize = Number(event.currentTarget.value);
-          activeScope?.setTextSize(scopeTextSize);
-          saveSettings();
-        }}
-      />
-      <label for="island-outline-width">
-        <span>Island outline thickness</span>
-        <output>{islandOutlineWidth.toFixed(1)}px</output>
-      </label>
-      <input
-        id="island-outline-width"
-        type="range"
-        min="0.5"
-        max="2"
-        step="0.1"
-        value={islandOutlineWidth}
-        oninput={(event) => {
-          islandOutlineWidth = Number(event.currentTarget.value);
-          activeScope?.setIslandOutlineWidth(islandOutlineWidth);
-          saveSettings();
-        }}
-      />
-      <label for="scope-vector-duration">
-        <span>Vector duration</span>
-        <output>{vectorDurationSeconds}s</output>
-      </label>
-      <input
-        id="scope-vector-duration"
-        type="range"
-        min="10"
-        max="60"
-        step="1"
-        value={vectorDurationSeconds}
-        oninput={(event) => {
-          vectorDurationSeconds = Number(event.currentTarget.value);
-          activeScope?.setVectorDuration(vectorDurationSeconds);
-          saveSettings();
-        }}
-      />
-      <label for="scope-history-duration">
-        <span>History duration</span>
-        <output>{historyDurationSeconds}s</output>
-      </label>
-      <input
-        id="scope-history-duration"
-        type="range"
-        min="10"
-        max="60"
-        step="1"
-        value={historyDurationSeconds}
-        oninput={(event) => {
-          historyDurationSeconds = Number(event.currentTarget.value);
-          activeScope?.setHistoryDuration(historyDurationSeconds);
-          saveSettings();
-        }}
-      />
-      <label for="strip-size">
-        <span>Strip size</span>
-        <output>{Math.round(stripSize * 100)}%</output>
-      </label>
-      <input
-        id="strip-size"
-        type="range"
-        min="0.7"
-        max="1.6"
-        step="0.05"
-        value={stripSize}
-        oninput={(event) => {
-          stripSize = Number(event.currentTarget.value);
-          store.stripScale = stripSize;
-          saveSettings();
-        }}
-      />
-      <label class="toggle" for="traffic-alerts" title="Yellow when two airborne aircraft are within 1 NM, red within 0.5 NM. Only counts aircraft less than 1000 ft apart vertically.">
-        <input
-          id="traffic-alerts"
-          type="checkbox"
-          checked={trafficAlerts}
-          onchange={(event) => {
-            trafficAlerts = event.currentTarget.checked;
-            activeScope?.setTrafficAlerts(trafficAlerts);
-            saveSettings();
-          }}
-        />
-        <span>Traffic alerts</span>
-      </label>
-      <label class="toggle" for="separation-circles" title="Draw a 0.5 NM radius circle around each airborne aircraft, so touching circles mean 1 NM apart">
-        <input
-          id="separation-circles"
-          type="checkbox"
-          checked={separationCircles}
-          onchange={(event) => {
-            separationCircles = event.currentTarget.checked;
-            activeScope?.setSeparationCircles(separationCircles);
-            saveSettings();
-          }}
-        />
-        <span>Separation circles</span>
-      </label>
-      <label class="toggle" for="auto-fill-runway" title="Use the ATIS runway for strips that do not have a manually assigned runway">
-        <input
-          id="auto-fill-runway"
-          type="checkbox"
-          checked={autoFillRunway}
-          onchange={(event) => {
-            autoFillRunway = event.currentTarget.checked;
-            saveSettings();
-          }}
-        />
-        <span>Auto-fill runways from ATIS</span>
-      </label>
-
     </div>
   {/if}
 
@@ -562,6 +541,158 @@
         <StripBay win={w} autoFillRunway={autoFillRunway} />
       {:else if w.kind === "info"}
         <InfoPanel />
+      {:else if w.kind === "settings"}
+        <div class="settings">
+          <section class="settings-options" aria-label="Display settings">
+            <label for="scope-text-size">
+              <span>Scope text size</span>
+              <output>{scopeTextSize}px</output>
+            </label>
+            <input
+              id="scope-text-size"
+              type="range"
+              min="8"
+              max="24"
+              step="1"
+              value={scopeTextSize}
+              oninput={(event) => {
+                scopeTextSize = Number(event.currentTarget.value);
+                activeScope?.setTextSize(scopeTextSize);
+                saveSettings();
+              }}
+            />
+            <label for="island-outline-width">
+              <span>Island outline thickness</span>
+              <output>{islandOutlineWidth.toFixed(1)}px</output>
+            </label>
+            <input
+              id="island-outline-width"
+              type="range"
+              min="0.5"
+              max="2"
+              step="0.1"
+              value={islandOutlineWidth}
+              oninput={(event) => {
+                islandOutlineWidth = Number(event.currentTarget.value);
+                activeScope?.setIslandOutlineWidth(islandOutlineWidth);
+                saveSettings();
+              }}
+            />
+            <label for="scope-vector-duration">
+              <span>Vector duration</span>
+              <output>{vectorDurationSeconds}s</output>
+            </label>
+            <input
+              id="scope-vector-duration"
+              type="range"
+              min="10"
+              max="60"
+              step="1"
+              value={vectorDurationSeconds}
+              oninput={(event) => {
+                vectorDurationSeconds = Number(event.currentTarget.value);
+                activeScope?.setVectorDuration(vectorDurationSeconds);
+                saveSettings();
+              }}
+            />
+            <label for="scope-history-duration">
+              <span>History duration</span>
+              <output>{historyDurationSeconds}s</output>
+            </label>
+            <input
+              id="scope-history-duration"
+              type="range"
+              min="10"
+              max="60"
+              step="1"
+              value={historyDurationSeconds}
+              oninput={(event) => {
+                historyDurationSeconds = Number(event.currentTarget.value);
+                activeScope?.setHistoryDuration(historyDurationSeconds);
+                saveSettings();
+              }}
+            />
+            <label for="strip-size">
+              <span>Strip size</span>
+              <output>{Math.round(stripSize * 100)}%</output>
+            </label>
+            <input
+              id="strip-size"
+              type="range"
+              min="0.7"
+              max="1.6"
+              step="0.05"
+              value={stripSize}
+              oninput={(event) => {
+                stripSize = Number(event.currentTarget.value);
+                store.stripScale = stripSize;
+                saveSettings();
+              }}
+            />
+            <label class="toggle" for="traffic-alerts" title="Yellow when two airborne aircraft are within 1 NM, red within 0.5 NM. Only counts aircraft less than 1000 ft apart vertically.">
+              <input
+                id="traffic-alerts"
+                type="checkbox"
+                checked={trafficAlerts}
+                onchange={(event) => {
+                  trafficAlerts = event.currentTarget.checked;
+                  activeScope?.setTrafficAlerts(trafficAlerts);
+                  saveSettings();
+                }}
+              />
+              <span>Traffic alerts</span>
+            </label>
+            <label class="toggle" for="separation-circles" title="Draw a 0.5 NM radius circle around each airborne aircraft, so touching circles mean 1 NM apart">
+              <input
+                id="separation-circles"
+                type="checkbox"
+                checked={separationCircles}
+                onchange={(event) => {
+                  separationCircles = event.currentTarget.checked;
+                  activeScope?.setSeparationCircles(separationCircles);
+                  saveSettings();
+                }}
+              />
+              <span>Separation circles</span>
+            </label>
+            <label class="toggle" for="auto-fill-runway" title="Use the ATIS runway for strips that do not have a manually assigned runway">
+              <input
+                id="auto-fill-runway"
+                type="checkbox"
+                checked={autoFillRunway}
+                onchange={(event) => {
+                  autoFillRunway = event.currentTarget.checked;
+                  saveSettings();
+                }}
+              />
+              <span>Auto-fill runways from ATIS</span>
+            </label>
+          </section>
+          <section class="theme-settings" aria-label="Theme customization">
+            <header>
+              <b>Theme colors</b>
+              <button onclick={resetTheme}>Reset defaults</button>
+            </header>
+            {#each THEME_GROUPS as group (group.label)}
+              <fieldset>
+                <legend>{group.label}</legend>
+                <div class="theme-grid">
+                  {#each group.fields as field (field.key)}
+                    <label class="theme-color" for={`theme-${field.key}`}>
+                      <span>{field.label}</span>
+                      <input
+                        id={`theme-${field.key}`}
+                        type="color"
+                        value={themeColors[field.key]}
+                        oninput={(event) => setThemeColor(field.key, event.currentTarget.value)}
+                      />
+                    </label>
+                  {/each}
+                </div>
+              </fieldset>
+            {/each}
+          </section>
+        </div>
       {:else}
         <TimerPanel />
       {/if}
@@ -626,18 +757,84 @@
     font-weight: 600;
   }
   .settings {
-    position: absolute;
-    top: 52px;
-    left: 8px;
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px;
+    box-sizing: border-box;
+  }
+  .settings-options {
+    display: grid;
+    gap: 6px;
+  }
+  .settings-options > label {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-primary);
+  }
+  .settings-options output {
+    color: var(--text-secondary);
+  }
+  .settings-options input[type="range"] {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--departure-tag);
+  }
+  .settings-options label.toggle {
+    justify-content: flex-start;
+    gap: 8px;
+    margin-top: 3px;
+  }
+  .settings-options input[type="checkbox"] {
+    margin: 0;
+  }
+  .theme-settings {
     display: grid;
     gap: 8px;
-    width: 220px;
-    padding: 10px 12px;
-    background: var(--interface-primary);
+  }
+  .theme-settings > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .theme-settings > header button {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+  .theme-settings fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 6px;
     border: 1px solid var(--ui-border);
-    border-radius: 4px;
-    pointer-events: auto;
-    z-index: 100000;
+    border-radius: 3px;
+  }
+  .theme-settings legend {
+    padding: 0 4px;
+    color: var(--text-secondary);
+    font-size: 10px;
+  }
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 4px 8px;
+  }
+  .theme-color {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--text-primary);
+    font-size: 10px;
+  }
+  .theme-color input[type="color"] {
+    flex: none;
+    width: 34px;
+    height: 22px;
+    padding: 1px;
+  }
+  .theme-settings input[type="color"] {
+    cursor: pointer;
   }
   .traffic-alerts {
     position: absolute;
@@ -654,9 +851,9 @@
     grid-template-columns: auto 1fr;
     gap: 0 8px;
     padding: 4px 8px;
-    border: 1px solid var(--warn-color, #ffa31a);
+    border: 1px solid var(--warning-color);
     border-radius: 4px;
-    background: #3d2a0a;
+    background: var(--alert-surface);
     color: var(--text-primary);
     font-size: 12px;
     text-align: left;
@@ -664,8 +861,8 @@
     cursor: pointer;
   }
   .traffic-alert.lost {
-    border-color: #ff3b3b;
-    background: #4a1414;
+    border-color: var(--scope-alert);
+    background: var(--critical-surface);
     animation: alert-flash 1s steps(2, jump-none) infinite;
   }
   .traffic-alert .detail {
@@ -681,7 +878,7 @@
   }
   @keyframes alert-flash {
     50% {
-      background: #6b1d1d;
+      background: var(--alert-flash-surface);
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -732,22 +929,8 @@
     padding: 6px 8px;
   }
   .setup-actions .start-button {
-    background: #34321d;
+    background: var(--setup-accent-surface);
     border-color: var(--departure-tag);
-  }
-  .settings label {
-    display: flex;
-    justify-content: space-between;
-    color: var(--text-primary);
-  }
-  .settings output {
-    color: var(--text-secondary);
-  }
-  .settings input[type="range"] {
-    width: 100%;
-    margin: 0;
-    padding: 0;
-    accent-color: var(--departure-tag);
   }
   .count {
     color: var(--text-secondary);
@@ -759,17 +942,17 @@
     font-size: 12px;
   }
   .banner.bad {
-    background: #5c1f1f;
+    background: var(--status-error-surface);
   }
   .banner.warn {
-    background: #5c4a1f;
+    background: var(--status-warning-surface);
   }
   .banner.update {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    background: #23452d;
+    background: var(--status-success-surface);
     pointer-events: auto;
   }
   /* Sits just above the version label in the bottom-left corner. */
@@ -824,7 +1007,7 @@
     color: var(--text-secondary);
   }
   .stations tr.chosen {
-    background: #4a4524;
+    background: var(--status-selected-surface);
   }
   .stations .empty {
     color: var(--text-secondary);

@@ -15,6 +15,23 @@
   --text-primary: #eeeeee;
   --text-secondary: #c2c2c2;
   --ui-border: #414141;
+  --scope-alert: #ff3b3b;
+  --scope-warning: #ffd400;
+  --scope-emergency: #ff4d4d;
+  --warning-color: #ffa31a;
+  --surface-hover: #242424;
+  --strip-hover-surface: #202020;
+  --strip-selected-surface: #242424;
+  --strip-emergency-surface: #3a1c1c;
+  --alert-surface: #3d2a0a;
+  --critical-surface: #4a1414;
+  --alert-flash-surface: #6b1d1d;
+  --status-error-surface: #5c1f1f;
+  --status-warning-surface: #5c4a1f;
+  --status-success-surface: #23452d;
+  --status-selected-surface: #4a4524;
+  --setup-accent-surface: #34321d;
+  --status-error-text: #ff6b6b;
 }
 html,
 body,
@@ -43,7 +60,7 @@ button {
   cursor: pointer;
 }
 button:hover:not(:disabled) {
-  background: #242424;
+  background: var(--surface-hover);
 }
 button:disabled {
   opacity: 0.4;

@@ -84,7 +84,7 @@
     color: var(--text-secondary);
   }
   .bad {
-    color: #ff6b6b;
+    color: var(--status-error-text);
   }
   pre {
     white-space: pre-wrap;
