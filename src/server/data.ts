@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as v from "valibot";
-import { AirportDirectory, FixFile } from "../shared/schemas.ts";
+import { AirportDirectory, FixFile, MsaFile } from "../shared/schemas.ts";
 import type { MapData } from "../shared/protocol.ts";
 
 function readJson(file: string): unknown {
@@ -12,7 +12,7 @@ function readJson(file: string): unknown {
   }
 }
 
-/** Loads and validates data/airports.json and data/fixes.json. Throws with the file name on bad data. */
+/** Loads and validates map data files. Throws with the file name on bad data. */
 export function loadMapData(dataDir: string): MapData {
   const airportFile = join(dataDir, "airports.json");
   const ar = v.safeParse(AirportDirectory, readJson(airportFile));
@@ -28,5 +28,12 @@ export function loadMapData(dataDir: string): MapData {
     const issue = fr.issues[0];
     throw new Error(`${fixFile}: ${issue.message} at ${issue.path?.map((p) => p.key).join(".") ?? "(root)"}`);
   }
-  return { bounds: ar.output.bounds, airports, fixes: fr.output };
+
+  const msaFile = join(dataDir, "msas.json");
+  const mr = v.safeParse(MsaFile, readJson(msaFile));
+  if (!mr.success) {
+    const issue = mr.issues[0];
+    throw new Error(`${msaFile}: ${issue.message} at ${issue.path?.map((p) => p.key).join(".") ?? "(root)"}`);
+  }
+  return { bounds: ar.output.bounds, airports, fixes: fr.output, msas: mr.output };
 }

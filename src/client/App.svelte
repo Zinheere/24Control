@@ -409,7 +409,7 @@
         const map = (await res.json()) as MapData;
         store.airports = map.airports;
         store.fixes = map.fixes;
-        scope.setMap(map.airports, map.fixes, map.bounds);
+        scope.setMap(map.airports, map.fixes, map.bounds, map.msas);
       } catch (e) {
         console.error("Failed to load map data", e);
       }

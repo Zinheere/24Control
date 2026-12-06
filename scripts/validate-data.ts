@@ -14,7 +14,7 @@ try {
     if (fixIds.has(f.id)) throw new Error(`duplicate fix ${f.id}`);
     fixIds.add(f.id);
   }
-  console.log(`OK: ${d.airports.length} airports, ${d.fixes.length} fixes`);
+  console.log(`OK: ${d.airports.length} airports, ${d.fixes.length} fixes, ${d.msas.areas.length} MSA areas`);
 } catch (e) {
   console.error("INVALID DATA:", (e as Error).message);
   process.exit(1);

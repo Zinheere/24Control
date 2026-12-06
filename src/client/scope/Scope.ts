@@ -1,5 +1,5 @@
 import { Application, Assets, BitmapFont, BitmapText, Container, Graphics, Sprite, Texture } from "pixi.js";
-import type { AircraftItem, Airport, Fix } from "../../shared/schemas.ts";
+import type { AircraftItem, Airport, Fix, MsaFile } from "../../shared/schemas.ts";
 import { FT_PER_STUD, GAME_KT_TO_STUDS_S, STUDS_PER_NM } from "../../shared/units.ts";
 import { bus, store, type TrafficAlert } from "../store.svelte.ts";
 import type { AirportBounds } from "../../shared/schemas.ts";
@@ -23,6 +23,10 @@ const MAX_VECTOR_DURATION_SECONDS = 60;
 const DEFAULT_HISTORY_DURATION_SECONDS = 30;
 const MIN_HISTORY_DURATION_SECONDS = 10;
 const MAX_HISTORY_DURATION_SECONDS = 60;
+const MSA_LINE_COLOR = 0x7d7a7a;
+const MSA_TEXT_COLOR = 0xffffff;
+const MSA_TEXT_WORLD_SIZE = 420;
+const MSA_TEXT_MAX_SIZE = 25;
 /** Yellow warning inside this distance (1 NM), red alert inside the smaller one (0.5 NM). */
 const WARN_SEPARATION_NM = 1;
 const ALERT_SEPARATION_NM = 0.5;
@@ -131,6 +135,12 @@ interface FixItem {
   text: BitmapText;
 }
 
+interface MsaLabelItem {
+  x: number;
+  y: number;
+  label: BitmapText;
+}
+
 /** One end of a measuring line: a free point in world studs, or an aircraft it follows. */
 interface MeasureEnd {
   x: number;
@@ -158,6 +168,8 @@ export class Scope {
 
   // Layers, bottom to top. `trailWorld` uses the pan/zoom transform; the rest are screen space.
   private mapWorld = new Container();
+  private msaG = new Graphics();
+  private msaLabelLayer = new Container();
   private fixLayer = new Container();
   private trailWorld = new Container();
   private ringG = new Graphics();
@@ -185,6 +197,8 @@ export class Scope {
 
   private tracks = new Map<string, Track>();
   private fixItems: FixItem[] = [];
+  private msaAreas: MsaFile["areas"] = [];
+  private msaLabels: MsaLabelItem[] = [];
 
   // View: screen = world * zoom + offset
   private zoom = 0.05;
@@ -304,6 +318,8 @@ export class Scope {
     }
     app.stage.addChild(
       this.mapWorld,
+      this.msaG,
+      this.msaLabelLayer,
       this.fixLayer,
       this.trailWorld,
       this.ringG,
@@ -370,8 +386,17 @@ export class Scope {
 
   // ---------------------------------------------------------------- data in
 
-  setMap(airports: Airport[], fixes: Fix[], bounds: AirportBounds) {
+  setMap(airports: Airport[], fixes: Fix[], bounds: AirportBounds, msas: MsaFile) {
     this.mapBounds = bounds;
+    this.msaAreas = msas.areas;
+    for (const item of this.msaLabels) item.label.destroy();
+    this.msaLabels = msas.labels.map(({ text, position }) => {
+      const label = mkText(text, MSA_TEXT_COLOR);
+      label.tint = MSA_TEXT_COLOR;
+      label.anchor.set(0.5);
+      this.msaLabelLayer.addChild(label);
+      return { x: position.x, y: position.y, label };
+    });
     this.mapSprite.position.set(bounds.xMin, bounds.yMin);
     this.mapSprite.width = bounds.xMax - bounds.xMin;
     this.mapSprite.height = bounds.yMax - bounds.yMin;
@@ -1010,6 +1035,7 @@ export class Scope {
     this.trailWorld.position.set(this.ox, this.oy);
     this.trailWorld.scale.set(z);
     this.updateFixTextScale();
+    this.drawMsas(W, H);
     if (z !== this.trailDrawZoom) {
       this.trailDrawZoom = z;
       this.trailsDirty = true;
@@ -1056,6 +1082,36 @@ export class Scope {
       if (!vis) continue;
       f.text.position.set(sx + 7, sy - 6);
       f.sprite?.position.set(sx, sy);
+    }
+  }
+
+  private drawMsas(width: number, height: number) {
+    const zoom = this.zoom;
+    this.msaG.clear();
+    for (const area of this.msaAreas) {
+      for (const [index, point] of area.polygon.entries()) {
+        const x = point.x * zoom + this.ox;
+        const y = point.y * zoom + this.oy;
+        if (index === 0) this.msaG.moveTo(x, y);
+        else this.msaG.lineTo(x, y);
+      }
+      this.msaG.closePath();
+    }
+    if (this.msaAreas.length) {
+      this.msaG.stroke({ width: 1, color: MSA_LINE_COLOR, pixelLine: true });
+    }
+
+    const textScale = Math.min(MSA_TEXT_MAX_SIZE, MSA_TEXT_WORLD_SIZE * zoom * this.textScale) /
+      DEFAULT_SCOPE_TEXT_SIZE;
+    for (const item of this.msaLabels) {
+      const x = item.x * zoom + this.ox;
+      const y = item.y * zoom + this.oy;
+      const visible = x > -MSA_TEXT_MAX_SIZE && x < width + MSA_TEXT_MAX_SIZE &&
+        y > -MSA_TEXT_MAX_SIZE && y < height + MSA_TEXT_MAX_SIZE;
+      item.label.visible = visible;
+      if (!visible) continue;
+      item.label.position.set(x, y);
+      item.label.scale.set(textScale);
     }
   }
 

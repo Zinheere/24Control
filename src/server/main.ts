@@ -27,7 +27,7 @@ const plans = new PlanStore(DATA_DIR);
 const fan = new Fanout(cache, plans);
 const mapData = loadMapData(join(ROOT, "data"));
 const mapJson = JSON.stringify(mapData);
-console.log(`[data] ${mapData.airports.length} airports, ${mapData.fixes.length} fixes`);
+console.log(`[data] ${mapData.airports.length} airports, ${mapData.fixes.length} fixes, ${mapData.msas.areas.length} MSA areas`);
 console.log(`[db] ${plans.plans.size} plans, ${plans.strips.size} strips restored`);
 // Restored plans carry timestamps from before the downtime; give them a fresh expiry window.
 plans.markAllSeen();

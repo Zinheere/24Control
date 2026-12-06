@@ -119,5 +119,22 @@ export const Fix = v.object({
 });
 export type Fix = v.InferOutput<typeof Fix>;
 
+const MsaPoint = v.object({ x: v.number(), y: v.number() });
+export const MsaArea = v.object({
+  msa: v.number(),
+  polygon: v.pipe(v.array(MsaPoint), v.minLength(3)),
+});
+export const MsaLabel = v.object({
+  text: v.string(),
+  position: MsaPoint,
+});
+export const MsaFile = v.object({
+  areas: v.array(MsaArea),
+  labels: v.array(MsaLabel),
+});
+export type MsaArea = v.InferOutput<typeof MsaArea>;
+export type MsaLabel = v.InferOutput<typeof MsaLabel>;
+export type MsaFile = v.InferOutput<typeof MsaFile>;
+
 export const AirportFile = AirportDirectory;
 export const FixFile = v.array(Fix);
