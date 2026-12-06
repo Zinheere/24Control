@@ -293,8 +293,13 @@
     return [icao, ...[...topDowns].sort()].filter(Boolean).map((code) => ({ code, wind: windFor(code) }));
   });
 
+  /** A CTR covers its top-down airports and also the main airport chosen in Setup, which comes first. */
   function airportsForStation(position: string) {
-    return position === "CTR" ? (selectedAirport?.topDowns ?? []) : icao ? [icao] : [];
+    return position === "CTR"
+      ? [...new Set([icao, ...(selectedAirport?.topDowns ?? [])].filter(Boolean))]
+      : icao
+        ? [icao]
+        : [];
   }
 
   function openStationBay(bay: Bay) {
