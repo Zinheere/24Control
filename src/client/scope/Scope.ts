@@ -88,6 +88,7 @@ interface Track {
   sprite: Sprite;
   label: BitmapText;
   labelText: string;
+  expanded: boolean;
   tagOffsetX: number;
   tagOffsetY: number;
   trail: TrailPoint[];
@@ -452,6 +453,48 @@ export class Scope {
     return label;
   }
 
+  private tagText(track: Track): string {
+    const ac = track.ac;
+    if (!track.expanded) {
+      const alt = ac.isOnGround ? "GND" : String(Math.max(0, Math.round(ac.altitude / 100))).padStart(3, "0");
+      return `${track.name}\n${alt} ${Math.round(gameKtToKt(ac.groundSpeed))}`;
+    }
+
+    const plan = store.planFor(ac)?.plan;
+    if (!plan) {
+      return `${track.name}\nNO FLIGHT PLAN\nAIRCRAFT ${ac.aircraftType || "—"}\nPILOT ${ac.playerName || "—"}`;
+    }
+
+    const route = plan.route?.trim();
+    const routeWords = route && route !== "N/A"
+      ? route.split(/\s+/).flatMap((word) => word.match(/.{1,36}/g) ?? [word])
+      : ["N/A"];
+    const routeLines = routeWords.reduce<string[]>((lines, word) => {
+      const last = lines[lines.length - 1];
+      if (last && last.length + word.length + 1 <= 36) lines[lines.length - 1] = `${last} ${word}`;
+      else lines.push(word);
+      return lines;
+    }, []);
+    return [
+      `CALLSIGN ${plan.callsign || track.name}`,
+      `REAL ${plan.realcallsign || ac.callsign}`,
+      `PILOT ${plan.robloxName || ac.playerName || "—"}`,
+      `AIRCRAFT ${plan.aircraft || ac.aircraftType || "—"}`,
+      `RULES ${plan.flightrules || "—"}`,
+      `DEP ${plan.departing || "—"} ARR ${plan.arriving || "—"}`,
+      `FL ${plan.flightlevel || "—"}`,
+      `ROUTE ${routeLines[0] || "N/A"}`,
+      ...routeLines.slice(1).map((line) => `      ${line}`),
+    ].join("\n");
+  }
+
+  private refreshTagText(track: Track) {
+    const text = this.tagText(track);
+    if (text === track.labelText) return;
+    track.labelText = text;
+    track.label.text = text;
+  }
+
   reset() {
     for (const t of this.tracks.values()) this.removeTrack(t);
     this.tracks.clear();
@@ -487,6 +530,7 @@ export class Scope {
           sprite,
           label,
           labelText: "",
+          expanded: false,
           tagOffsetX: 0,
           tagOffsetY: 0,
           trail: [],
@@ -507,12 +551,7 @@ export class Scope {
         tr.trail.push({ time: now, x: snap.x, y: snap.y, sequence: tr.nextTrailSequence++ });
       }
 
-      const alt = ac.isOnGround ? "GND" : String(Math.max(0, Math.round(ac.altitude / 100))).padStart(3, "0");
-      const text = `${displayCallsign}\n${alt} ${Math.round(gameKtToKt(ac.groundSpeed))}`;
-      if (text !== tr.labelText) {
-        tr.labelText = text;
-        tr.label.text = text;
-      }
+      this.refreshTagText(tr);
     }
 
     for (const [cs, t] of this.tracks) {
@@ -614,6 +653,13 @@ export class Scope {
 
     const down = (e: PointerEvent) => {
       if (e.button === 2) {
+        const label = this.labelAt(e.clientX, e.clientY);
+        if (label) {
+          e.preventDefault();
+          label.expanded = !label.expanded;
+          this.refreshTagText(label);
+          return;
+        }
         // Right-click and hold: draw a distance/heading line until release.
         if (dragging || draggedLabel) return;
         const start = this.measureEndAt(e.clientX, e.clientY);

@@ -51,7 +51,11 @@
     el.addEventListener("pointerup", up);
   }
 
-  function toggleMin() {
+  function toggleMin(event: MouseEvent) {
+    if (win.kind === "strips" && !win.minimized) {
+      const width = (event.currentTarget as HTMLElement).closest<HTMLElement>(".win")?.getBoundingClientRect().width;
+      if (width && Number.isFinite(width)) win.w = Math.max(1, width - 2);
+    }
     win.minimized = !win.minimized;
     store.persist();
   }
@@ -62,7 +66,7 @@
   class:min={win.minimized}
   style:left="{win.x}px"
   style:top="{win.y}px"
-  style:width={win.kind === "strips" ? "max-content" : `${win.w}px`}
+  style:width={win.kind === "strips" && !win.minimized ? "max-content" : `${win.w}px`}
   style:height={win.minimized ? "auto" : win.kind === "strips" ? "max-content" : `${win.h}px`}
   style:z-index={win.z}
   onpointerdown={focus}

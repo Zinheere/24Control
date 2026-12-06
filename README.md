@@ -39,7 +39,7 @@ Open http://localhost:5173 (dev) or http://localhost:3000 (prod).
 On open, the centered setup screen lets you choose an airport and station before starting, or continue as an observer.
 The client uses the main server; strip controls appear only after choosing a station, with Enroute available only to CTR positions.
 Drag to pan, wheel to zoom, click a target to select. Click the ⌖ button on a strip to centre on its aircraft; double-click the callsign (like any other field) to edit it. A callsign edit only changes how that strip displays it and syncs between controllers.
-Right-click and hold on the scope, then drag, to draw a measuring line: the distance sits at the middle and the heading from each end towards the other is shown beside that end. Pressing or releasing on an aircraft snaps that end to it, and it follows the aircraft while you hold. Releasing removes the line.
+Right-click an aircraft tag to toggle its full flight plan details. Right-click and hold elsewhere on the scope, then drag, to draw a measuring line: the distance sits at the middle and the heading from each end towards the other is shown beside that end. Pressing or releasing on an aircraft snaps that end to it, and it follows the aircraft while you hold. Releasing removes the line.
 Settings opens as a resizable window with the existing display controls and a full color palette for the scope, interface, and status colors. Theme colors save locally, and Reset defaults restores the original palette; island-outline thickness remains adjustable from 0.5px to 2px.
 Strip bays and the Info window are floating windows (drag, resize, minimise); layouts persist in localStorage.
 Double-left-click an aircraft tag on the scope to reset its dragged position.
