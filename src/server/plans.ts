@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { randomInt } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Plan, Server } from "../shared/protocol.ts";
@@ -7,6 +8,10 @@ import { StripEdits } from "../shared/schemas.ts";
 import * as v from "valibot";
 
 export const stripKey = (callsign: string, airport: string) => `${callsign}|${airport}`;
+
+const SQUAWK_MIN = 0o1001;
+const SQUAWK_LIMIT = 0o7000;
+const RESERVED_SQUAWKS = new Set([0o1200, 0o2000]);
 
 /** Parse the stored edits JSON, dropping anything that no longer validates. */
 function parseEdits(raw: string): StripEdits {
@@ -184,7 +189,7 @@ export class PlanStore {
       runway: s.runway ?? previous?.runway ?? "",
       sidStar: s.sidStar ?? previous?.sidStar ?? "",
       clearedFl: s.clearedFl ?? previous?.clearedFl ?? "",
-      assr: s.assr ?? previous?.assr ?? "",
+      assr: s.assr?.trim() || previous?.assr || this.allocateAssr(),
       ifrCleared: s.ifrCleared ?? previous?.ifrCleared ?? false,
       status: s.status ?? previous?.status ?? "",
       edits: s.edits ?? previous?.edits ?? {},
@@ -215,6 +220,41 @@ export class PlanStore {
         JSON.stringify(strip.edits),
       );
     return strip;
+  }
+
+  /** Create a missing strip or assign its shared squawk without overwriting existing strip fields. */
+  ensureAssr(realcallsign: string, airport: string, bay: Bay, position: number): Strip | undefined {
+    if (!this.plans.has(realcallsign)) return undefined;
+    const previous = this.strips.get(stripKey(realcallsign, airport));
+    if (previous?.assr) return undefined;
+    const sharedAssr = [...this.strips.values()].find((strip) => strip.realcallsign === realcallsign && strip.assr)?.assr;
+    return this.upsertStrip({
+      realcallsign,
+      airport,
+      bay,
+      position: previous?.position ?? position,
+      note: previous?.note ?? "",
+      runway: previous?.runway ?? "",
+      sidStar: previous?.sidStar ?? "",
+      clearedFl: previous?.clearedFl ?? "",
+      assr: sharedAssr ?? this.allocateAssr(),
+      ifrCleared: previous?.ifrCleared ?? false,
+      status: previous?.status ?? "",
+      edits: previous?.edits ?? {},
+    });
+  }
+
+  private allocateAssr(): string {
+    const used = new Set([...this.strips.values()].map((strip) => strip.assr).filter(Boolean));
+    const codeCount = SQUAWK_LIMIT - SQUAWK_MIN;
+    const start = randomInt(codeCount);
+    for (let offset = 0; offset < codeCount; offset++) {
+      const value = SQUAWK_MIN + ((start + offset) % codeCount);
+      if (RESERVED_SQUAWKS.has(value)) continue;
+      const code = value.toString(8).padStart(4, "0");
+      if (!used.has(code)) return code;
+    }
+    throw new Error("No available squawk codes for strip assignment");
   }
 
   /** Apply a drag-sort result: positions follow the given order. Returns the changed strips. */

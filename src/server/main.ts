@@ -127,6 +127,11 @@ wss.on("connection", (ws: WebSocket) => {
           fan.sendAll({ t: "STRIPS", strips: [strip] });
         }
         break;
+      case "STRIP_ENSURE": {
+        const strip = plans.ensureAssr(m.realcallsign, m.airport, m.bay, m.position);
+        if (strip) fan.sendAll({ t: "STRIPS", strips: [strip] });
+        break;
+      }
       case "STRIP_ORDER": {
         const changed = plans.reorder(m.airport, m.bay, m.order);
         if (changed.length) fan.sendAll({ t: "STRIPS", strips: changed });

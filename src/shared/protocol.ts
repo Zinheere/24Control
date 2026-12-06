@@ -43,6 +43,13 @@ export const ClientMsg = v.variant("t", [
   v.object({ t: v.literal("PING") }),
   v.object({ t: v.literal("STRIP"), strip: StripS }),
   v.object({
+    t: v.literal("STRIP_ENSURE"),
+    realcallsign: v.pipe(v.string(), v.maxLength(64)),
+    airport: v.pipe(v.string(), v.maxLength(8)),
+    bay: BayS,
+    position: v.pipe(v.number(), v.integer()),
+  }),
+  v.object({
     t: v.literal("STRIP_ORDER"),
     airport: v.pipe(v.string(), v.maxLength(8)),
     bay: BayS,

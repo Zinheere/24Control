@@ -171,18 +171,16 @@
   }
 
   /**
-   * Winds only for the top-down airports of the CTR station you chose in Setup, and only while nobody else
-   * has that airport's tower or ground online. None as an observer or on a tower/ground station.
+   * Winds for a CTR station: the main airport you chose in Setup, plus its top-down airports, and only while
+   * nobody else has a top-down airport's tower or ground online. None as an observer or on a tower/ground station.
    */
   const controlledWinds = $derived.by(() => {
     if (selectedStation?.station.position !== "CTR") return [];
     const staffedElsewhere = new Set(
       store.controllers.filter((c) => c.holder && c.position !== "CTR").map((c) => c.airport),
     );
-    return [...airportsForStation("CTR")]
-      .filter((code) => !staffedElsewhere.has(code))
-      .sort()
-      .map((code) => ({ code, wind: windFor(code) }));
+    const topDowns = airportsForStation("CTR").filter((code) => code !== icao && !staffedElsewhere.has(code));
+    return [icao, ...[...topDowns].sort()].filter(Boolean).map((code) => ({ code, wind: windFor(code) }));
   });
 
   function airportsForStation(position: string) {

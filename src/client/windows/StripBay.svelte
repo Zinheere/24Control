@@ -36,7 +36,7 @@
     { key: "clearedFl", label: "Cleared FL", width: 62, max: 8 },
     { key: "flightlevel", label: "Cruise FL", width: 62, max: 8 },
     { key: "route", label: "Route", width: 160, max: 256 },
-    { key: "assr", label: "ASSR", width: 62, max: 8 },
+    { key: "assr", label: "ASSR", width: 62, max: 4 },
     { key: "cleared", label: "Cleared", width: 56 },
   ];
   const BASE_TABLE_WIDTH = COLUMNS.reduce((sum, column) => sum + column.width, 0);
@@ -132,12 +132,35 @@
     return out;
   });
 
-  function callsignHue(callsign: string): number {
-    let hash = 2166136261;
-    for (const char of callsign.toUpperCase()) {
-      hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  const assrRequests = new Set<string>();
+  $effect(() => {
+    if (!store.connected) {
+      assrRequests.clear();
+      return;
     }
-    return (hash >>> 0) % 360;
+    for (const [index, row] of rows.entries()) {
+      if (row.st?.assr) continue;
+      const key = stripKey(row.p.realcallsign, row.airport);
+      if (assrRequests.has(key)) continue;
+      assrRequests.add(key);
+      send({
+        t: "STRIP_ENSURE",
+        realcallsign: row.p.realcallsign,
+        airport: row.airport,
+        bay: win.bay!,
+        position: row.st?.position ?? index,
+      });
+    }
+  });
+
+  function callsignHue(callsign: string): number {
+    return callsignHash(callsign) % 360;
+  }
+
+  function callsignHash(callsign: string): number {
+    let hash = 2166136261;
+    for (const char of callsign.toUpperCase()) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    return hash >>> 0;
   }
 
   // ---------- Values ----------
@@ -163,7 +186,8 @@
     return st?.[key] ?? "";
   }
 
-  function shownValue(p: FlightPlan, st: Strip | undefined, key: EditKey): string {
+  function shownValue(p: FlightPlan, st: Strip | undefined, key: EditKey, emergency = false): string {
+    if (key === "assr" && emergency) return "7700";
     const raw = rawValue(p, st, key);
     if (!raw) return "—";
     return key === "flightlevel" && /^\d+$/.test(raw) ? `FL${raw}` : raw;
@@ -207,6 +231,12 @@
 
   let editing = $state<{ cs: string; field: EditKey } | null>(null);
 
+  $effect(() => {
+    if (editing?.field === "assr" && rows.some((row) => row.p.realcallsign === editing?.cs && row.ac?.isEmergencyOccuring)) {
+      editing = null;
+    }
+  });
+
   function focusSelect(node: HTMLInputElement | HTMLTextAreaElement) {
     node.focus();
     node.select();
@@ -230,6 +260,7 @@
   function onRowDblClick(e: MouseEvent, r: Row) {
     const field = (e.target as HTMLElement).closest<HTMLElement>("td[data-field]")?.dataset.field;
     if (!field) return;
+    if (field === "assr" && r.ac?.isEmergencyOccuring) return;
     if (isEditKey(field)) editing = { cs: r.p.realcallsign, field };
   }
 
@@ -368,18 +399,16 @@
                   />
                 {:else}
                   <button
-                    class="locate"
+                    class="callsign-action"
                     type="button"
-                    title="Find on scope"
+                    title="Find on scope; double-click to edit"
                     aria-label="Find {shownValue(r.p, r.st, 'callsign')} on scope"
                     onclick={(e) => {
                       stop(e);
                       select(cs);
                       bus.focus(cs);
                     }}
-                    ondblclick={stop}
-                  >⌖</button>
-                  <b>{shownValue(r.p, r.st, "callsign")}</b>
+                  ><b>{shownValue(r.p, r.st, "callsign")}</b></button>
                 {/if}
               </td>
             {:else if column.key === "status"}
@@ -415,7 +444,7 @@
                 data-field={key}
                 title={key === "route" ? rawValue(r.p, r.st, key) || undefined : undefined}
               >
-                {#if editing?.cs === cs && editing.field === key && !isDropdownKey(key)}
+                {#if editing?.cs === cs && editing.field === key && !isDropdownKey(key) && !(key === "assr" && r.ac?.isEmergencyOccuring)}
                   <input
                     use:focusSelect
                     aria-label={column.label}
@@ -426,7 +455,9 @@
                     onblur={(e) => finishEdit(e.currentTarget, r, i, key)}
                   />
                 {:else}
-                  <span class:dim={!rawValue(r.p, r.st, key)}>{shownValue(r.p, r.st, key)}</span>
+                  <span class:dim={!r.ac?.isEmergencyOccuring && !rawValue(r.p, r.st, key)}>
+                    {shownValue(r.p, r.st, key, r.ac?.isEmergencyOccuring)}
+                  </span>
                 {/if}
               </td>
             {/if}
@@ -530,17 +561,18 @@
   .callsign {
     cursor: pointer;
   }
-  .locate {
-    margin: 0 calc(3px * var(--s, 1)) 0 0;
-    padding: 0 calc(2px * var(--s, 1));
+  .callsign-action {
+    display: inline;
+    margin: 0;
+    padding: 0;
     border: 0;
     background: none;
-    color: var(--text-secondary);
-    font-size: inherit;
-    line-height: 1;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
   }
-  .locate:hover {
+  .callsign-action:hover {
     color: var(--text-primary);
   }
   .dim {
