@@ -247,8 +247,8 @@
       .sort((a, b) => a.station.airport.localeCompare(b.station.airport) || a.station.position.localeCompare(b.station.position)),
   );
 
-  /** Wind to show for an airport: from its ATIS if it states one, else from the nearest aircraft's wind reading. */
-  const WIND_AIRCRAFT_RANGE_NM = 10;
+  /** Wind to show for an airport: prefer the nearest aircraft within 2 NM, otherwise use ATIS. */
+  const WIND_AIRCRAFT_RANGE_NM = 2;
   const ATIS_WIND_PATTERNS = [
     /\b(\d{3}|VRB)(\d{2,3})(?:G\d{2,3})?KT\b/i, // METAR style: 27010KT
     /\bWINDS?\s*:?\s*(\d{3}|VRB)\s*(?:\/|AT|DEG\w*)?\s*(\d{1,3})\b/i, // WIND 270/10, WIND 270 AT 10
@@ -264,17 +264,19 @@
   }
 
   function windFor(code: string): string | undefined {
-    const fromAtis = atisWind(store.atis[code]?.content ?? "");
-    if (fromAtis) return fromAtis;
     const airport = store.airports.find((entry) => entry.icao === code);
-    if (!airport) return undefined;
-    let best: { wind: string; distance: number } | undefined;
-    for (const ac of store.acft) {
-      if (!ac.wind) continue;
-      const distance = distanceNM(ac.position, { x: airport.x, y: airport.y });
-      if (distance <= WIND_AIRCRAFT_RANGE_NM && (!best || distance < best.distance)) best = { wind: ac.wind, distance };
+    if (airport) {
+      let best: { wind: string; distance: number } | undefined;
+      for (const ac of store.acft) {
+        if (!ac.wind) continue;
+        const distance = distanceNM(ac.position, { x: airport.x, y: airport.y });
+        if (distance <= WIND_AIRCRAFT_RANGE_NM && (!best || distance < best.distance)) {
+          best = { wind: ac.wind, distance };
+        }
+      }
+      if (best) return best.wind;
     }
-    return best?.wind;
+    return atisWind(store.atis[code]?.content ?? "");
   }
 
   /**
