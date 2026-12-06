@@ -36,22 +36,22 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 /**
  * Airport ground diagrams drawn over the island fill. The SVG is placed in world studs:
- * `reference` is pinned to the airport `anchor`, and one SVG unit is `scale` studs.
+ * its top-left sits at `anchor + origin * scale`, and one SVG unit is `scale` studs.
  */
 interface GroundDiagram {
   url: string;
-  /** World studs corresponding to the SVG reference point. */
+  /** Reference-map point for the diagram. */
   anchor: { x: number; y: number };
-  /** SVG viewBox point pinned to anchor. */
-  reference: { x: number; y: number };
+  /** SVG origin adjustment from the reference map. */
+  origin: { x: number; y: number };
   scale: number;
 }
 
 const GROUND_DIAGRAMS: Record<string, GroundDiagram> = {
   IRFD: {
     url: new URL("../airports/irfd.svg", import.meta.url).href,
-    anchor: { x: -2881, y: 20064 },
-    reference: { x: 72.234, y: 64.081 },
+    anchor: { x: -3139, y: 20767 },
+    origin: { x: -245.9, y: -297.52 },
     scale: 4.762732,
   },
 };
@@ -494,8 +494,8 @@ export class Scope {
         const texture = Texture.from(canvas);
         const sprite = new Sprite(texture);
         sprite.position.set(
-          diagram.anchor.x - diagram.reference.x * diagram.scale,
-          diagram.anchor.y - diagram.reference.y * diagram.scale,
+          diagram.anchor.x + diagram.origin.x * diagram.scale,
+          diagram.anchor.y + diagram.origin.y * diagram.scale,
         );
         sprite.width = width * diagram.scale;
         sprite.height = height * diagram.scale;
