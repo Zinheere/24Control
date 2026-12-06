@@ -51,8 +51,8 @@
   const isEditKey = (key: string): key is EditKey => isPlanKey(key) || isStripFieldKey(key);
   /** Long-text fields edit in a full-width box that drops down under the strip, wrapping onto extra rows. */
 
-  /** Controller-set statuses. Leaving it on the first option shows the automatic status from live data. */
-  const STATUS_OPTIONS = ["PARKED", "PUSHBACK", "TAXI", "HOLDING", "LINED UP", "AIRBORNE", "INBOUND", "LANDED", "HANDED OFF"];
+  /** Controller-set statuses; defaults are static per bay rather than inferred from live aircraft data. */
+  const STATUS_OPTIONS = ["PARKED", "PUSHBACK", "TAXI", "AIRBORNE", "INBOUND", "LANDED", "HANDED OFF"];
 
   interface Row {
     rec: Plan;
@@ -163,8 +163,16 @@
 
   // ---------- Values ----------
 
-  function autoStatus(r: Row): string {
-    return !r.ac ? "NO CONTACT" : r.ac.isEmergencyOccuring ? "EMERGENCY" : r.ac.isOnGround ? "GND" : "AIR";
+  function defaultStatus(): string {
+    if (win.bay === "dep") return "PARKED";
+    if (win.bay === "arr") return "INBOUND";
+    return "";
+  }
+
+  function statusValue(r: Row): string {
+    const saved = r.st?.status?.trim() ?? "";
+    if (saved === "HOLDING" || saved === "LINED UP") return defaultStatus();
+    return saved || defaultStatus();
   }
 
   function callsignText(p: FlightPlan): string {
@@ -435,14 +443,12 @@
             {:else if column.key === "status"}
               <td data-field="status">
                 <select
-                  class:auto={!r.st?.status}
                   aria-label="Status"
-                  title={r.st?.status ? undefined : "Automatic status from live data"}
-                  value={r.st?.status ?? ""}
+                  value={statusValue(r)}
                   onclick={stop}
                   onchange={(e) => saveFields(cs, r.airport, i, { status: e.currentTarget.value })}
                 >
-                  <option value="">{autoStatus(r)} · auto</option>
+                  <option value="" disabled>—</option>
                   {#each STATUS_OPTIONS as option (option)}
                     <option value={option}>{option}</option>
                   {/each}
@@ -613,10 +619,6 @@
     min-width: 0;
     padding: calc(1px * var(--s, 1));
     font-size: calc(10px * var(--s, 1));
-  }
-  select.auto {
-    color: var(--text-secondary);
-    font-style: italic;
   }
   .cleared {
     text-align: center;

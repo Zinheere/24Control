@@ -228,6 +228,8 @@ export class PlanStore {
     const previous = this.strips.get(stripKey(realcallsign, airport));
     if (previous?.assr) return undefined;
     const sharedAssr = [...this.strips.values()].find((strip) => strip.realcallsign === realcallsign && strip.assr)?.assr;
+    const defaultStatus = bay === "dep" ? "PARKED" : bay === "arr" ? "INBOUND" : "";
+    const savedStatus = previous?.status ?? "";
     return this.upsertStrip({
       realcallsign,
       airport,
@@ -239,7 +241,7 @@ export class PlanStore {
       clearedFl: previous?.clearedFl ?? "",
       assr: sharedAssr ?? this.allocateAssr(),
       ifrCleared: previous?.ifrCleared ?? false,
-      status: previous?.status ?? "",
+      status: savedStatus && savedStatus !== "HOLDING" && savedStatus !== "LINED UP" ? savedStatus : defaultStatus,
       edits: previous?.edits ?? {},
     });
   }

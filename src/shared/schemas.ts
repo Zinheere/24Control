@@ -78,7 +78,7 @@ export const Strip = v.object({
   clearedFl: v.optional(v.pipe(v.string(), v.maxLength(8))),
   assr: v.optional(v.pipe(v.string(), v.maxLength(8))),
   ifrCleared: v.optional(v.boolean()),
-  /** Controller-set status. Empty means "show the automatic status from live data". */
+  /** Controller-set status. Blank values display the static default for the strip's bay. */
   status: v.optional(v.pipe(v.string(), v.maxLength(24))),
   edits: v.optional(StripEdits),
 });
