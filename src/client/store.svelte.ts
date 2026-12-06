@@ -18,9 +18,9 @@ export interface WinState {
   z: number;
 }
 
-/** A pair of airborne aircraft that has lost, or is about to lose, separation. */
+/** A pair of airborne aircraft inside 1 NM (warn) or 0.5 NM (alert) of each other. */
 export interface TrafficAlert {
-  /** "alert" = separation already lost; "warn" = predicted within the look-ahead window. */
+  /** "alert" = within 0.5 NM; "warn" = within 1 NM. */
   level: "alert" | "warn";
   /** Real callsigns, used to find the aircraft on the scope. */
   aKey: string;
@@ -30,9 +30,6 @@ export interface TrafficAlert {
   bName: string;
   distanceNm: number;
   verticalFt: number;
-  /** Predicted only: seconds until closest approach, and the distance then. */
-  inSeconds?: number;
-  closestNm?: number;
 }
 
 const LS_WINDOWS = "24control.windows";

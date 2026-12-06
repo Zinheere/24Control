@@ -23,13 +23,11 @@ const MAX_VECTOR_DURATION_SECONDS = 60;
 const DEFAULT_HISTORY_DURATION_SECONDS = 30;
 const MIN_HISTORY_DURATION_SECONDS = 10;
 const MAX_HISTORY_DURATION_SECONDS = 60;
-const DEFAULT_SEPARATION_NM = 3;
-const MIN_SEPARATION_NM = 1;
-const MAX_SEPARATION_NM = 10;
+/** Yellow warning inside this distance (1 NM), red alert inside the smaller one (0.5 NM). */
+const WARN_SEPARATION_NM = 1;
+const ALERT_SEPARATION_NM = 0.5;
 /** Airborne aircraft closer than this vertically count as separated. */
 const VERTICAL_SEPARATION_FT = 1000;
-/** How far ahead predicted conflicts look, assuming both aircraft hold heading and speed. */
-const CONFLICT_LOOKAHEAD_SECONDS = 60;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const COLOR = {
@@ -42,7 +40,7 @@ const COLOR = {
   selected: 0xffec1f,
   emergency: 0xff4d4d,
   alert: 0xff3b3b,
-  warn: 0xffa31a,
+  warn: 0xffd400,
 };
 
 interface Snap {
@@ -151,7 +149,7 @@ export class Scope {
   // Traffic alerts and separation circles
   private trafficAlertsOn = true;
   private separationCircles = false;
-  private separationNm = DEFAULT_SEPARATION_NM;
+
   private conflictPairs: { a: Track; b: Track; level: TrafficAlert["level"] }[] = [];
 
   // Right-click-and-hold measuring line
@@ -380,11 +378,7 @@ export class Scope {
     this.separationCircles = on;
   }
 
-  setSeparationMinimum(nm: number) {
-    const safeNm = Number.isFinite(nm) ? nm : DEFAULT_SEPARATION_NM;
-    this.separationNm = Math.min(MAX_SEPARATION_NM, Math.max(MIN_SEPARATION_NM, safeNm));
-    this.updateConflicts();
-  }
+
 
   private currentFixTextScale() {
     const zoomScale = Math.max(MIN_FIX_TEXT_ZOOM_SCALE, Math.min(1, Math.sqrt(this.zoom / FIX_TEXT_REFERENCE_ZOOM)));
@@ -477,16 +471,9 @@ export class Scope {
     this.updateConflicts();
   }
 
-  /** Ground-speed velocity in studs/s (x east, y south), for straight-line prediction. */
-  private velocity(t: Track): [number, number] {
-    const speed = Number.isFinite(t.ac.groundSpeed) ? t.ac.groundSpeed * GAME_KT_TO_STUDS_S : 0;
-    const heading = (t.curr.hdg * Math.PI) / 180;
-    return [Math.sin(heading) * speed, -Math.cos(heading) * speed];
-  }
-
   /**
-   * Finds airborne pairs that have lost separation ("alert": inside the minimum with less than 1000 ft
-   * vertical) or will within the look-ahead window if both fly straight ("warn"), then publishes them.
+   * Finds airborne pairs less than 1000 ft apart vertically that are currently within 0.5 NM ("alert", red)
+   * or within 1 NM ("warn", yellow). Uses current distance only, with no prediction.
    * Runs once per tick, which is cheap at the aircraft counts this sees.
    */
   private updateConflicts() {
@@ -495,7 +482,8 @@ export class Scope {
     const alerts: TrafficAlert[] = [];
 
     if (this.trafficAlertsOn) {
-      const minimum = this.separationNm * STUDS_PER_NM;
+      const warnDistance = WARN_SEPARATION_NM * STUDS_PER_NM;
+      const alertDistance = ALERT_SEPARATION_NM * STUDS_PER_NM;
       const airborne = [...this.tracks.values()].filter((t) => !t.ac.isOnGround);
       for (let i = 0; i < airborne.length; i++) {
         const a = airborne[i];
@@ -508,30 +496,8 @@ export class Scope {
           const dy = b.curr.y - a.curr.y;
           const distance = Math.hypot(dx, dy);
           let level: TrafficAlert["level"] | null = null;
-          let inSeconds: number | undefined;
-          let closest: number | undefined;
-
-          if (distance < minimum) {
-            level = "alert";
-          } else {
-            const [avx, avy] = this.velocity(a);
-            const [bvx, bvy] = this.velocity(b);
-            const rvx = bvx - avx;
-            const rvy = bvy - avy;
-            const speedSq = rvx * rvx + rvy * rvy;
-            if (speedSq > 1e-6) {
-              const tClosest = -(dx * rvx + dy * rvy) / speedSq; // time of closest approach, seconds
-              if (tClosest > 0) {
-                const tCheck = Math.min(tClosest, CONFLICT_LOOKAHEAD_SECONDS);
-                const gap = Math.hypot(dx + rvx * tCheck, dy + rvy * tCheck);
-                if (gap < minimum) {
-                  level = "warn";
-                  inSeconds = tCheck;
-                  closest = gap;
-                }
-              }
-            }
-          }
+          if (distance < alertDistance) level = "alert";
+          else if (distance < warnDistance) level = "warn";
           if (!level) continue;
 
           a.conflict = level === "alert" || a.conflict === "alert" ? "alert" : "warn";
@@ -545,19 +511,14 @@ export class Scope {
             bName: b.name,
             distanceNm: distance / STUDS_PER_NM,
             verticalFt,
-            inSeconds,
-            closestNm: closest === undefined ? undefined : closest / STUDS_PER_NM,
           });
         }
       }
     }
 
-    // Actual losses of separation first, then the soonest predicted ones.
+    // Red alerts first, then the closest pairs.
     alerts.sort(
-      (x, y) =>
-        (x.level === y.level ? 0 : x.level === "alert" ? -1 : 1) ||
-        (x.inSeconds ?? 0) - (y.inSeconds ?? 0) ||
-        x.distanceNm - y.distanceNm,
+      (x, y) => (x.level === y.level ? 0 : x.level === "alert" ? -1 : 1) || x.distanceNm - y.distanceNm,
     );
     if (alerts.length || store.trafficAlerts.length) store.trafficAlerts = alerts;
   }
@@ -945,12 +906,12 @@ export class Scope {
     this.drawSeparation(W, H);
   }
 
-  /** Separation circles (half the separation minimum, so touching circles = minimum) and conflict lines. */
+  /** Separation circles (0.5 NM radius, so touching circles = the 1 NM warning distance) and conflict lines. */
   private drawSeparation(W: number, H: number) {
     const g = this.ringG;
     g.clear();
     const z = this.zoom;
-    const radius = (this.separationNm / 2) * STUDS_PER_NM * z;
+    const radius = (WARN_SEPARATION_NM / 2) * STUDS_PER_NM * z;
     const toScreen = (t: Track): [number, number] => [t.curr.x * z + this.ox, t.curr.y * z + this.oy];
 
     if (this.separationCircles) {

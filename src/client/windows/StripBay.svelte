@@ -49,6 +49,9 @@
   const isPlanKey = (key: string): key is PlanKey => PLAN_KEYS.includes(key);
   const isStripFieldKey = (key: string): key is StripFieldKey => STRIP_FIELD_KEYS.includes(key);
   const isEditKey = (key: string): key is EditKey => isPlanKey(key) || isStripFieldKey(key);
+  /** Long-text fields edit in a full-width box that drops down under the strip, wrapping onto extra rows. */
+  const DROPDOWN_KEYS: string[] = ["route", "sidStar"];
+  const isDropdownKey = (key: string) => DROPDOWN_KEYS.includes(key);
 
   /** Controller-set statuses. Leaving it on the first option shows the automatic status from live data. */
   const STATUS_OPTIONS = ["PARKED", "PUSHBACK", "TAXI", "HOLDING", "LINED UP", "AIRBORNE", "INBOUND", "LANDED", "HANDED OFF"];
@@ -198,9 +201,20 @@
 
   let editing = $state<{ cs: string; field: EditKey } | null>(null);
 
-  function focusSelect(node: HTMLInputElement) {
+  function focusSelect(node: HTMLInputElement | HTMLTextAreaElement) {
     node.focus();
     node.select();
+  }
+
+  /** Grows the drop-down editor to fit its text, so long values wrap onto extra rows instead of scrolling. */
+  function autoGrow(node: HTMLTextAreaElement) {
+    const fit = () => {
+      node.style.height = "auto";
+      node.style.height = `${node.scrollHeight}px`;
+    };
+    fit();
+    node.addEventListener("input", fit);
+    return { destroy: () => node.removeEventListener("input", fit) };
   }
 
   function stop(e: Event) {
@@ -213,9 +227,12 @@
     if (isEditKey(field)) editing = { cs: r.p.realcallsign, field };
   }
 
-  function editKeydown(e: KeyboardEvent & { currentTarget: EventTarget & HTMLInputElement }) {
+  type EditField = HTMLInputElement | HTMLTextAreaElement;
+
+  function editKeydown(e: KeyboardEvent & { currentTarget: EventTarget & EditField }) {
     e.stopPropagation(); // don't let Enter reach the row's select handler
     if (e.key === "Enter") {
+      e.preventDefault(); // the drop-down box is a textarea, but values are single-line
       e.currentTarget.blur();
     } else if (e.key === "Escape") {
       e.currentTarget.dataset.cancel = "1";
@@ -223,12 +240,12 @@
     }
   }
 
-  function finishEdit(input: HTMLInputElement, r: Row, index: number, key: EditKey) {
+  function finishEdit(input: EditField, r: Row, index: number, key: EditKey) {
     // Removing the input can fire a second blur; only the first one counts.
     if (editing?.cs !== r.p.realcallsign || editing.field !== key) return;
     editing = null;
     if (input.dataset.cancel === "1") return;
-    const next = input.value.trim();
+    const next = input.value.replace(/\s*[\r\n]+\s*/g, " ").trim();
     if (next === rawValue(r.p, r.st, key)) return;
     if (isPlanKey(key)) {
       const edits: StripEdits = { ...(r.st?.edits ?? {}) };
@@ -392,7 +409,7 @@
                 data-field={key}
                 title={key === "route" ? rawValue(r.p, r.st, key) || undefined : undefined}
               >
-                {#if editing?.cs === cs && editing.field === key}
+                {#if editing?.cs === cs && editing.field === key && !isDropdownKey(key)}
                   <input
                     use:focusSelect
                     aria-label={column.label}
@@ -409,6 +426,28 @@
             {/if}
           {/each}
         </tr>
+        {#if editing?.cs === cs && isDropdownKey(editing.field)}
+          {@const field = editing.field}
+          {@const column = COLUMNS.find((c) => c.key === field)}
+          <tr class="edit-row" style={`--strip-color: hsl(${aircraftHues.get(cs) ?? callsignHue(cs)}, 75%, 58%)`}>
+            <td colspan={COLUMNS.length}>
+              <label>
+                <span>{column?.label}</span>
+                <textarea
+                  use:focusSelect
+                  use:autoGrow
+                  rows="1"
+                  aria-label={column?.label}
+                  maxlength={column?.max}
+                  value={rawValue(r.p, r.st, field)}
+                  onclick={stop}
+                  onkeydown={editKeydown}
+                  onblur={(e) => finishEdit(e.currentTarget, r, i, field)}
+                ></textarea>
+              </label>
+            </td>
+          </tr>
+        {/if}
       {:else}
         <tr><td class="empty dim" colspan={COLUMNS.length}>No flights</td></tr>
       {/each}
@@ -533,5 +572,39 @@
   .empty {
     padding: 12px;
     text-align: center;
+  }
+  /* Long-text editor: a full-width row that drops down under the strip and grows with its text. */
+  tr.edit-row {
+    border-left: 3px solid var(--strip-color);
+    background: #242424;
+  }
+  tr.edit-row td {
+    overflow: visible;
+    white-space: normal;
+  }
+  tr.edit-row label {
+    display: flex;
+    align-items: flex-start;
+    gap: calc(6px * var(--s, 1));
+  }
+  tr.edit-row label span {
+    flex: none;
+    padding-top: calc(3px * var(--s, 1));
+    color: var(--text-secondary);
+    font-size: calc(10px * var(--s, 1));
+  }
+  textarea {
+    flex: 1;
+    box-sizing: border-box;
+    min-width: 0;
+    max-height: calc(160px * var(--s, 1));
+    padding: calc(2px * var(--s, 1));
+    font: inherit;
+    font-size: calc(10px * var(--s, 1));
+    overflow-y: auto;
+    resize: none;
+    user-select: text;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 </style>

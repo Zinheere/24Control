@@ -18,7 +18,7 @@
     vectorDurationSeconds: 30,
     historyDurationSeconds: 30,
     stripSize: 1,
-    separationNm: 3,
+
   };
   const SETTING_RANGES: Record<keyof typeof SETTING_DEFAULTS, [number, number]> = {
     scopeTextSize: [8, 24],
@@ -26,7 +26,7 @@
     vectorDurationSeconds: [10, 60],
     historyDurationSeconds: [10, 60],
     stripSize: [0.7, 1.6],
-    separationNm: [1, 10],
+
   };
   const TOGGLE_DEFAULTS = { trafficAlerts: true, separationCircles: false };
   type Settings = typeof SETTING_DEFAULTS & typeof TOGGLE_DEFAULTS;
@@ -64,7 +64,7 @@
           vectorDurationSeconds,
           historyDurationSeconds,
           stripSize,
-          separationNm,
+
           trafficAlerts,
           separationCircles,
         }),
@@ -90,7 +90,7 @@
   let stripSize = $state(savedSettings.stripSize);
   let trafficAlerts = $state(savedSettings.trafficAlerts);
   let separationCircles = $state(savedSettings.separationCircles);
-  let separationNm = $state(savedSettings.separationNm);
+
   store.stripScale = savedSettings.stripSize;
   let activeScope: Scope | undefined;
   let onlineStationsElement: HTMLElement;
@@ -170,15 +170,19 @@
     return best?.wind;
   }
 
-  /** Winds only for top-down airports: those controlled top-down by a currently staffed CTR. */
+  /**
+   * Winds only for the top-down airports of the CTR station you chose in Setup, and only while nobody else
+   * has that airport's tower or ground online. None as an observer or on a tower/ground station.
+   */
   const controlledWinds = $derived.by(() => {
-    const codes = new Set<string>();
-    for (const station of store.controllers) {
-      if (!station.holder || station.position !== "CTR") continue;
-      const host = store.airports.find((entry) => entry.ctrControllers.includes(station.airport));
-      for (const code of host?.topDowns ?? []) codes.add(code);
-    }
-    return [...codes].sort().map((code) => ({ code, wind: windFor(code) }));
+    if (selectedStation?.station.position !== "CTR") return [];
+    const staffedElsewhere = new Set(
+      store.controllers.filter((c) => c.holder && c.position !== "CTR").map((c) => c.airport),
+    );
+    return [...airportsForStation("CTR")]
+      .filter((code) => !staffedElsewhere.has(code))
+      .sort()
+      .map((code) => ({ code, wind: windFor(code) }));
   });
 
   function airportsForStation(position: string) {
@@ -266,7 +270,7 @@
       scope.setIslandOutlineWidth(islandOutlineWidth);
       scope.setVectorDuration(vectorDurationSeconds);
       scope.setHistoryDuration(historyDurationSeconds);
-      scope.setSeparationMinimum(separationNm);
+
       scope.setSeparationCircles(separationCircles);
       scope.setTrafficAlerts(trafficAlerts);
       try {
@@ -440,7 +444,7 @@
           saveSettings();
         }}
       />
-      <label class="toggle" for="traffic-alerts" title="Flag airborne aircraft that lose, or are about to lose, separation">
+      <label class="toggle" for="traffic-alerts" title="Yellow when two airborne aircraft are within 1 NM, red within 0.5 NM. Only counts aircraft less than 1000 ft apart vertically.">
         <input
           id="traffic-alerts"
           type="checkbox"
@@ -453,7 +457,7 @@
         />
         <span>Traffic alerts</span>
       </label>
-      <label class="toggle" for="separation-circles" title="Draw a circle around each airborne aircraft">
+      <label class="toggle" for="separation-circles" title="Draw a 0.5 NM radius circle around each airborne aircraft, so touching circles mean 1 NM apart">
         <input
           id="separation-circles"
           type="checkbox"
@@ -466,26 +470,7 @@
         />
         <span>Separation circles</span>
       </label>
-      <label
-        for="separation-minimum"
-        title="Circles are drawn at half this distance, so two touching circles mean separation is at the minimum. Vertical minimum is 1000 ft."
-      >
-        <span>Separation minimum</span>
-        <output>{separationNm.toFixed(1)} NM</output>
-      </label>
-      <input
-        id="separation-minimum"
-        type="range"
-        min="1"
-        max="10"
-        step="0.5"
-        value={separationNm}
-        oninput={(event) => {
-          separationNm = Number(event.currentTarget.value);
-          activeScope?.setSeparationMinimum(separationNm);
-          saveSettings();
-        }}
-      />
+
     </div>
   {/if}
 
@@ -501,15 +486,9 @@
             bus.focus(alert.aKey);
           }}
         >
-          <b>{alert.level === "alert" ? "ALERT" : "CONFLICT"}</b>
+          <b>{alert.level === "alert" ? "ALERT" : "WARNING"}</b>
           <span>{alert.aName} / {alert.bName}</span>
-          <span class="detail">
-            {#if alert.level === "alert"}
-              {alert.distanceNm.toFixed(1)} NM · {Math.round(alert.verticalFt)} ft
-            {:else}
-              {Math.round(alert.inSeconds ?? 0)}s · {(alert.closestNm ?? 0).toFixed(1)} NM · {Math.round(alert.verticalFt)} ft
-            {/if}
-          </span>
+          <span class="detail">{alert.distanceNm.toFixed(2)} NM · {Math.round(alert.verticalFt)} ft</span>
         </button>
       {/each}
       {#if store.trafficAlerts.length > 6}
