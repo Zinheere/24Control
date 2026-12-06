@@ -383,6 +383,48 @@
     });
     send({ t: "STRIP_ORDER", airport: from.airport, bay: win.bay!, order: reordered });
   }
+
+  // ---------- Right-click menu ----------
+
+  const MENU_WIDTH = 240;
+  const MENU_HEIGHT = 90;
+  let menu = $state<{ x: number; y: number; cs: string; name: string; confirming: boolean } | null>(null);
+  let menuEl: HTMLDivElement | undefined;
+
+  function openMenu(e: MouseEvent, r: Row) {
+    e.preventDefault();
+    select(r.p.realcallsign);
+    menu = {
+      x: Math.max(0, Math.min(e.clientX, window.innerWidth - MENU_WIDTH)),
+      y: Math.max(0, Math.min(e.clientY, window.innerHeight - MENU_HEIGHT)),
+      cs: r.p.realcallsign,
+      name: shownValue(r.p, r.st, "callsign"),
+      confirming: false,
+    };
+  }
+
+  function closeMenu() {
+    menu = null;
+  }
+
+  function askToDelete() {
+    if (menu) menu.confirming = true;
+  }
+
+  function confirmDelete() {
+    if (!menu) return;
+    // The server removes the plan and every strip for this aircraft, then tells all clients.
+    send({ t: "PLAN_DELETE", realcallsign: menu.cs });
+    menu = null;
+  }
+
+  function onWindowPointerDown(e: PointerEvent) {
+    if (menu && !menuEl?.contains(e.target as Node)) closeMenu();
+  }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && menu) closeMenu();
+  }
 </script>
 
 <div class="bay" style:--s={scale}>
@@ -415,6 +457,7 @@
           onclick={() => select(cs)}
           onkeydown={(e) => e.key === "Enter" && select(cs)}
           ondblclick={(e) => onRowDblClick(e, r)}
+          oncontextmenu={(e) => openMenu(e, r)}
           ondragstart={(e) => dragStart(e, r)}
           ondragover={(e) => dragOver(e, r)}
           ondrop={drop}
@@ -518,6 +561,22 @@
     </tbody>
   </table>
 </div>
+
+<svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onresize={closeMenu} onblur={closeMenu} />
+
+{#if menu}
+  <div class="menu" role="menu" bind:this={menuEl} style:left="{menu.x}px" style:top="{menu.y}px">
+    {#if menu.confirming}
+      <div class="prompt">Delete {menu.name}? This removes its flight plan and all of its strips.</div>
+      <div class="actions">
+        <button type="button" role="menuitem" onclick={closeMenu}>Cancel</button>
+        <button type="button" role="menuitem" class="danger" onclick={confirmDelete}>Delete</button>
+      </div>
+    {:else}
+      <button type="button" role="menuitem" class="item" onclick={askToDelete}>Delete strip…</button>
+    {/if}
+  </div>
+{/if}
 
 <style>
   .bay {
@@ -660,5 +719,43 @@
   .route-editor {
     display: block;
     width: 100%;
+  }
+  /* Right-click menu. Fixed so the window's overflow can't clip it. */
+  .menu {
+    position: fixed;
+    z-index: 100002;
+    display: grid;
+    gap: 6px;
+    min-width: 150px;
+    max-width: 240px;
+    padding: 4px;
+    box-sizing: border-box;
+    background: var(--interface-primary);
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    box-shadow: 0 6px 20px #000a;
+    font-size: 12px;
+  }
+  .menu .item {
+    width: 100%;
+    padding: 4px 8px;
+    text-align: left;
+  }
+  .menu .prompt {
+    padding: 2px 4px;
+    color: var(--text-primary);
+    line-height: 1.3;
+  }
+  .menu .actions {
+    display: flex;
+    gap: 4px;
+  }
+  .menu .actions button {
+    flex: 1;
+    padding: 3px 8px;
+  }
+  .menu .danger {
+    border-color: var(--scope-alert);
+    background: var(--critical-surface);
   }
 </style>

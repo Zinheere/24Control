@@ -197,19 +197,43 @@ export class PlanStore {
       if (!canPurge(p.server)) continue;
       if ((p.lastSeenAt ?? p.receivedAt) < cutoff) removed.push(k);
     }
-    if (!removed.length) return removed;
+    this.removePlans(removed);
+    return removed;
+  }
+
+  /** Delete plans and all their strips from memory and disk. Returns the strips that were removed. */
+  removePlans(keys: string[]): Strip[] {
+    const removedStrips: Strip[] = [];
+    if (!keys.length) return removedStrips;
     const delPlan = this.db.prepare("DELETE FROM flight_plans WHERE realcallsign = ?");
     const delStrips = this.db.prepare("DELETE FROM strips WHERE realcallsign = ?");
     this.db.transaction(() => {
-      for (const k of removed) {
+      for (const k of keys) {
         delPlan.run(k);
         delStrips.run(k);
         this.plans.delete(k);
         this.dirtySeen.delete(k);
-        for (const sk of [...this.strips.keys()]) if (sk.startsWith(k + "|")) this.strips.delete(sk);
+        for (const [sk, strip] of [...this.strips]) {
+          if (!sk.startsWith(k + "|")) continue;
+          this.strips.delete(sk);
+          removedStrips.push(strip);
+        }
       }
     })();
-    return removed;
+    return removedStrips;
+  }
+
+  /** Keys of this pilot's other plans on the server, matched by Roblox username. */
+  earlierPlansOf(server: Server, plan: FlightPlan): string[] {
+    const pilot = plan.robloxName.trim().toLowerCase();
+    if (!pilot) return [];
+    const key = plan.realcallsign || plan.callsign;
+    const earlier: string[] = [];
+    for (const [k, p] of this.plans) {
+      if (k === key || p.server !== server) continue;
+      if (p.plan.robloxName.trim().toLowerCase() === pilot) earlier.push(k);
+    }
+    return earlier;
   }
 
   forServer(server: Server): Plan[] {

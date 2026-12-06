@@ -56,6 +56,7 @@ export const ClientMsg = v.variant("t", [
     bay: BayS,
     order: v.pipe(v.array(v.pipe(v.string(), v.maxLength(64))), v.maxLength(500)),
   }),
+  v.object({ t: v.literal("PLAN_DELETE"), realcallsign: v.pipe(v.string(), v.maxLength(64)) }),
 ]);
 export type ClientMsgT = v.InferOutput<typeof ClientMsg>;
 

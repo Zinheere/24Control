@@ -79,10 +79,20 @@ const upstream = new Upstream(
     },
     plan(server, plan) {
       const previous = plans.plans.get(plan.realcallsign || plan.callsign);
+      const earlier = plans.earlierPlansOf(server, plan);
       const rec = plans.upsertPlan(server, plan);
       fan.sendServer(server, { t: "PLAN", plan: rec });
       // After PLAN, so clients have already dropped the old arrival row and won't recreate its strip.
       if (previous) dropArrivedStrips(previous);
+      // A pilot flies one aircraft, so filing under a new callsign retires the old aircraft's plan and strips.
+      // PLAN_DEL first so clients drop the rows before the strips go.
+      if (earlier.length) {
+        const removedStrips = plans.removePlans(earlier);
+        for (const realcallsign of earlier) fan.sendServer(server, { t: "PLAN_DEL", realcallsign });
+        for (const strip of removedStrips) {
+          fan.sendAll({ t: "STRIP_DEL", realcallsign: strip.realcallsign, airport: strip.airport });
+        }
+      }
     },
     controllers(list) {
       cache.controllers = list;
@@ -183,6 +193,17 @@ wss.on("connection", (ws: WebSocket) => {
       case "STRIP_ORDER": {
         const changed = plans.reorder(m.airport, m.bay, m.order);
         if (changed.length) fan.sendAll({ t: "STRIPS", strips: changed });
+        break;
+      }
+      case "PLAN_DELETE": {
+        // Strip rows are built from plans, so removing a strip means removing the aircraft's plan and strips.
+        const rec = plans.plans.get(m.realcallsign);
+        if (!rec) break;
+        const removedStrips = plans.removePlans([m.realcallsign]);
+        fan.sendServer(rec.server, { t: "PLAN_DEL", realcallsign: m.realcallsign });
+        for (const strip of removedStrips) {
+          fan.sendAll({ t: "STRIP_DEL", realcallsign: strip.realcallsign, airport: strip.airport });
+        }
         break;
       }
     }
