@@ -50,8 +50,6 @@
   const isStripFieldKey = (key: string): key is StripFieldKey => STRIP_FIELD_KEYS.includes(key);
   const isEditKey = (key: string): key is EditKey => isPlanKey(key) || isStripFieldKey(key);
   /** Long-text fields edit in a full-width box that drops down under the strip, wrapping onto extra rows. */
-  const DROPDOWN_KEYS: string[] = ["route", "sidStar"];
-  const isDropdownKey = (key: string) => DROPDOWN_KEYS.includes(key);
 
   /** Controller-set statuses. Leaving it on the first option shows the automatic status from live data. */
   const STATUS_OPTIONS = ["PARKED", "PUSHBACK", "TAXI", "HOLDING", "LINED UP", "AIRBORNE", "INBOUND", "LANDED", "HANDED OFF"];
@@ -265,7 +263,7 @@
     node.select();
   }
 
-  /** Grows the drop-down editor to fit its text, so long values wrap onto extra rows instead of scrolling. */
+  /** Grows the route editor to fit wrapped content instead of opening a scrollbar immediately. */
   function autoGrow(node: HTMLTextAreaElement) {
     const fit = () => {
       node.style.height = "auto";
@@ -464,10 +462,24 @@
               {@const key = column.key}
               <td
                 class:tight={column.tight}
+                class:editing-route={editing?.cs === cs && editing.field === "route" && key === "route"}
                 data-field={key}
                 title={key === "route" ? rawValue(r.p, r.st, key) || undefined : undefined}
               >
-                {#if editing?.cs === cs && editing.field === key && !isDropdownKey(key) && !(key === "assr" && r.ac?.isEmergencyOccuring)}
+                {#if editing?.cs === cs && editing.field === key && key === "route"}
+                  <textarea
+                    class="route-editor"
+                    use:focusSelect
+                    use:autoGrow
+                    rows="1"
+                    aria-label={column.label}
+                    maxlength={column.max}
+                    value={rawValue(r.p, r.st, key, r.airport)}
+                    onclick={stop}
+                    onkeydown={editKeydown}
+                    onblur={(e) => finishEdit(e.currentTarget, r, i, key)}
+                  ></textarea>
+                {:else if editing?.cs === cs && editing.field === key && !(key === "assr" && r.ac?.isEmergencyOccuring)}
                   <input
                     use:focusSelect
                     aria-label={column.label}
@@ -486,28 +498,6 @@
             {/if}
           {/each}
         </tr>
-        {#if editing?.cs === cs && isDropdownKey(editing.field)}
-          {@const field = editing.field}
-          {@const column = COLUMNS.find((c) => c.key === field)}
-          <tr class="edit-row" style={`--strip-color: hsl(${aircraftHues.get(cs) ?? callsignHue(cs)}, 75%, 58%)`}>
-            <td colspan={COLUMNS.length}>
-              <label>
-                <span>{column?.label}</span>
-                <textarea
-                  use:focusSelect
-                  use:autoGrow
-                  rows="1"
-                  aria-label={column?.label}
-                  maxlength={column?.max}
-                  value={rawValue(r.p, r.st, field)}
-                  onclick={stop}
-                  onkeydown={editKeydown}
-                  onblur={(e) => finishEdit(e.currentTarget, r, i, field)}
-                ></textarea>
-              </label>
-            </td>
-          </tr>
-        {/if}
       {:else}
         <tr><td class="empty dim" colspan={COLUMNS.length}>No flights</td></tr>
       {/each}
@@ -547,6 +537,10 @@
   }
   td[data-field="arriving"] {
     padding-right: calc(4px * var(--s, 1));
+  }
+  td.editing-route {
+    overflow: visible;
+    white-space: normal;
   }
   td.tight input {
     padding: calc(2px * var(--s, 1)) 0;
@@ -638,26 +632,7 @@
     padding: 12px;
     text-align: center;
   }
-  /* Long-text editor: a full-width row that drops down under the strip and grows with its text. */
-  tr.edit-row {
-    border-left: 3px solid var(--strip-color);
-    background: #242424;
-  }
-  tr.edit-row td {
-    overflow: visible;
-    white-space: normal;
-  }
-  tr.edit-row label {
-    display: flex;
-    align-items: flex-start;
-    gap: calc(6px * var(--s, 1));
-  }
-  tr.edit-row label span {
-    flex: none;
-    padding-top: calc(3px * var(--s, 1));
-    color: var(--text-secondary);
-    font-size: calc(10px * var(--s, 1));
-  }
+  /* Route expands inside its own table cell. */
   textarea {
     flex: 1;
     box-sizing: border-box;
@@ -671,5 +646,9 @@
     user-select: text;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .route-editor {
+    display: block;
+    width: 100%;
   }
 </style>
