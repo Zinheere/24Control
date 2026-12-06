@@ -39,10 +39,17 @@
     { key: "assr", label: "ASSR", width: 62, max: 4 },
     { key: "cleared", label: "Cleared", width: 56 },
   ];
-  const BASE_TABLE_WIDTH = COLUMNS.reduce((sum, column) => sum + column.width, 0);
+  /** Columns hidden per bay: arrivals have no clearance box, and enroute strips need no status, runway or clearance. */
+  const HIDDEN_COLUMNS: Record<Bay, ColumnKey[]> = {
+    dep: [],
+    arr: ["cleared"],
+    enr: ["cleared", "status", "runway"],
+  };
+  const columns = $derived(COLUMNS.filter((column) => !win.bay || !HIDDEN_COLUMNS[win.bay].includes(column.key)));
+  const baseTableWidth = $derived(columns.reduce((sum, column) => sum + column.width, 0));
   /** Strip size multiplier from the settings panel; scales fonts, padding and column widths together. */
   const scale = $derived(store.stripScale);
-  const tableWidth = $derived(Math.round(BASE_TABLE_WIDTH * scale));
+  const tableWidth = $derived(Math.round(baseTableWidth * scale));
 
   const PLAN_KEYS: string[] = ["callsign", "aircraft", "departing", "arriving", "flightlevel", "route"];
   const STRIP_FIELD_KEYS: string[] = ["runway", "sidStar", "clearedFl", "assr"];
@@ -381,13 +388,13 @@
 <div class="bay" style:--s={scale}>
   <table style:width="{tableWidth}px">
     <colgroup>
-      {#each COLUMNS as column (column.key)}
+      {#each columns as column (column.key)}
         <col style:width="{Math.round(column.width * scale)}px" />
       {/each}
     </colgroup>
     <thead>
       <tr>
-        {#each COLUMNS as column (column.key)}
+        {#each columns as column (column.key)}
           <th class:tight={column.tight}>{column.label}</th>
         {/each}
       </tr>
@@ -414,7 +421,7 @@
           ondragend={clearDrag}
           tabindex="0"
         >
-          {#each COLUMNS as column (column.key)}
+          {#each columns as column (column.key)}
             {#if column.key === "callsign"}
               <td class="callsign" data-field="callsign" title="Double-click to edit">
                 {#if editing?.cs === cs && editing.field === "callsign"}
@@ -506,7 +513,7 @@
           {/each}
         </tr>
       {:else}
-        <tr><td class="empty dim" colspan={COLUMNS.length}>No flights</td></tr>
+        <tr><td class="empty dim" colspan={columns.length}>No flights</td></tr>
       {/each}
     </tbody>
   </table>
