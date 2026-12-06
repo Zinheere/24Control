@@ -92,6 +92,11 @@
     return hues;
   });
 
+  /** Airport codes compared ignoring case and stray spaces, so a sloppy plan can't slip past a match. */
+  const norm = (code: string | undefined) => (code ?? "").trim().toUpperCase();
+  /** Every airport this window answers for: the top-downs plus the centre's own airport. */
+  const centreAirports = $derived(new Set([...airportCodes, win.airport ?? ""].map(norm).filter(Boolean)));
+
   const rows = $derived.by(() => {
     const out: Row[] = [];
     // A merged (CTR) enroute bay can see one aircraft near several airports; list it once.
@@ -102,11 +107,12 @@
         const p = rec.plan;
         const ac = acftBy.get(p.realcallsign) ?? acftByPlayer.get((p.robloxName ?? "").trim().toLowerCase());
         let bay: Bay | null = null;
-        if (p.departing === airportCode) bay = "dep";
-        else if (p.arriving === airportCode) bay = "arr";
+        if (norm(p.departing) === norm(airportCode)) bay = "dep";
+        else if (norm(p.arriving) === norm(airportCode)) bay = "arr";
         else if (
-          !airportCodes.includes(p.departing) &&
-          !airportCodes.includes(p.arriving) &&
+          // Anything departing from or arriving at one of this centre's airports is never enroute.
+          !centreAirports.has(norm(p.departing)) &&
+          !centreAirports.has(norm(p.arriving)) &&
           ac &&
           airport &&
           distanceNM(ac.position, { x: airport.x, y: airport.y }) <= ENROUTE_RANGE_NM

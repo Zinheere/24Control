@@ -620,14 +620,11 @@
   }
   .traffic-alerts {
     position: absolute;
-    top: 8px;
-    left: 50%;
-    transform: translateX(-50%);
+    right: 8px;
+    bottom: 8px;
     display: grid;
     gap: 4px;
     width: min(360px, calc(100vw - 16px));
-    max-width: calc(100vw - 800px);
-    min-width: 260px;
     pointer-events: none;
     z-index: 99999;
   }
