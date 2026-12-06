@@ -497,13 +497,14 @@
     </section>
   {/if}
 
+  {#if updateAvailable}
+    <div class="banner update update-corner" role="status" aria-live="polite">
+      <span>A new version is available.</span>
+      <button onclick={() => window.location.reload()}>Reload</button>
+    </div>
+  {/if}
+
   <div class="right-panel">
-    {#if updateAvailable}
-      <div class="banner update" role="status" aria-live="polite">
-        <span>A new version is available.</span>
-        <button onclick={() => window.location.reload()}>Reload</button>
-      </div>
-    {/if}
     {#if !store.connected}
       <div class="banner bad">Connection to 24control server lost, reconnecting…</div>
     {:else if store.upstream === "down"}
@@ -750,6 +751,13 @@
     gap: 8px;
     background: #23452d;
     pointer-events: auto;
+  }
+  /* Sits just above the version label in the bottom-left corner. */
+  .banner.update-corner {
+    position: absolute;
+    left: 8px;
+    bottom: 24px;
+    z-index: 100000;
   }
   .right-panel {
     position: absolute;
