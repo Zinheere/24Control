@@ -559,6 +559,7 @@
     box-shadow: inset 0 -2px 0 var(--strip-color);
   }
   .callsign {
+    padding-left: calc(8px * var(--s, 1));
     cursor: pointer;
   }
   .callsign-action {
