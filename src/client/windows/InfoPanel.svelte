@@ -3,7 +3,7 @@
   import { distanceNM, gameKtToKt } from "../../shared/units.ts";
 
   const ac = $derived(store.selectedAircraft);
-  const plan = $derived(store.selected ? store.plans[store.selected]?.plan : undefined);
+  const plan = $derived(ac ? store.planFor(ac)?.plan : undefined);
   const atisList = $derived(Object.values(store.atis).sort((a, b) => a.airport.localeCompare(b.airport)));
   let atisIcao = $state("");
   const atis = $derived(store.atis[atisIcao] ?? atisList[0]);

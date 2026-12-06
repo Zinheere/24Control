@@ -1,7 +1,7 @@
 import { Application, Assets, BitmapFont, BitmapText, Container, Graphics, Sprite, Texture } from "pixi.js";
 import type { AircraftItem, Airport, Fix } from "../../shared/schemas.ts";
-import { FT_PER_STUD, GAME_KT_TO_STUDS_S, gameKtToKt } from "../../shared/units.ts";
-import { bus, store } from "../store.svelte.ts";
+import { FT_PER_STUD, GAME_KT_TO_STUDS_S, STUDS_PER_NM, gameKtToKt } from "../../shared/units.ts";
+import { bus, store, type TrafficAlert } from "../store.svelte.ts";
 import type { AirportBounds } from "../../shared/schemas.ts";
 import { spokenCallsign } from "../../shared/callsigns.ts";
 
@@ -23,6 +23,13 @@ const MAX_VECTOR_DURATION_SECONDS = 60;
 const DEFAULT_HISTORY_DURATION_SECONDS = 30;
 const MIN_HISTORY_DURATION_SECONDS = 10;
 const MAX_HISTORY_DURATION_SECONDS = 60;
+const DEFAULT_SEPARATION_NM = 3;
+const MIN_SEPARATION_NM = 1;
+const MAX_SEPARATION_NM = 10;
+/** Airborne aircraft closer than this vertically count as separated. */
+const VERTICAL_SEPARATION_FT = 1000;
+/** How far ahead predicted conflicts look, assuming both aircraft hold heading and speed. */
+const CONFLICT_LOOKAHEAD_SECONDS = 60;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const COLOR = {
@@ -34,6 +41,8 @@ const COLOR = {
   ground: 0xa6a6a6,
   selected: 0xffec1f,
   emergency: 0xff4d4d,
+  alert: 0xff3b3b,
+  warn: 0xffa31a,
 };
 
 interface Snap {
@@ -51,6 +60,8 @@ interface TrailPoint {
 
 interface Track {
   callsign: string;
+  /** Callsign as shown on the scope tag. */
+  name: string;
   curr: Snap;
   ac: AircraftItem;
   sprite: Sprite;
@@ -61,6 +72,8 @@ interface Track {
   trail: TrailPoint[];
   nextTrailSequence: number;
   seen: boolean;
+  /** Set each tick by the conflict check; drives target colour and separation rings. */
+  conflict?: TrafficAlert["level"];
 }
 
 interface FixItem {
@@ -69,6 +82,19 @@ interface FixItem {
   type: Fix["type"] | "apt";
   sprite: Sprite | null;
   text: BitmapText;
+}
+
+/** One end of a measuring line: a free point in world studs, or an aircraft it follows. */
+interface MeasureEnd {
+  x: number;
+  y: number;
+  track?: Track;
+}
+
+/** Three-digit heading, with north shown as 360. */
+function formatHeading(deg: number): string {
+  const n = Math.round(((deg % 360) + 360) % 360) % 360;
+  return String(n === 0 ? 360 : n).padStart(3, "0");
 }
 
 const LABEL_STYLE = { fontFamily: SCOPE_FONT, fontSize: DEFAULT_SCOPE_TEXT_SIZE, fill: 0xffffff, lineHeight: 16 } as const;
@@ -87,6 +113,7 @@ export class Scope {
   private mapWorld = new Container();
   private fixLayer = new Container();
   private trailWorld = new Container();
+  private ringG = new Graphics();
   private vectorG = new Graphics();
   private aircraftLayer = new Container();
   private labelLayer = new Container();
@@ -120,6 +147,17 @@ export class Scope {
   private trailDrawZoom = -1;
   private trailsDirty = false;
   private viewInitialised = false;
+
+  // Traffic alerts and separation circles
+  private trafficAlertsOn = true;
+  private separationCircles = false;
+  private separationNm = DEFAULT_SEPARATION_NM;
+  private conflictPairs: { a: Track; b: Track; level: TrafficAlert["level"] }[] = [];
+
+  // Right-click-and-hold measuring line
+  private measureG = new Graphics();
+  private measureLabels: BitmapText[] = [];
+  private measure: { a: MeasureEnd; b: MeasureEnd } | null = null;
 
   private cleanup: (() => void)[] = [];
 
@@ -204,10 +242,19 @@ export class Scope {
     this.trailWorld.addChild(this.trailG);
     this.labelLayer.addChild(this.leaderG);
     this.labelLayer.addChild(this.groundLeaderG);
+    this.toolLayer.addChild(this.measureG);
+    for (let i = 0; i < 3; i++) {
+      const label = mkText("", COLOR.selected);
+      label.anchor.set(0.5);
+      label.visible = false;
+      this.measureLabels.push(label);
+      this.toolLayer.addChild(label);
+    }
     app.stage.addChild(
       this.mapWorld,
       this.fixLayer,
       this.trailWorld,
+      this.ringG,
       this.vectorG,
       this.aircraftLayer,
       this.labelLayer,
@@ -324,6 +371,21 @@ export class Scope {
     this.trailsDirty = true;
   }
 
+  setTrafficAlerts(on: boolean) {
+    this.trafficAlertsOn = on;
+    this.updateConflicts();
+  }
+
+  setSeparationCircles(on: boolean) {
+    this.separationCircles = on;
+  }
+
+  setSeparationMinimum(nm: number) {
+    const safeNm = Number.isFinite(nm) ? nm : DEFAULT_SEPARATION_NM;
+    this.separationNm = Math.min(MAX_SEPARATION_NM, Math.max(MIN_SEPARATION_NM, safeNm));
+    this.updateConflicts();
+  }
+
   private currentFixTextScale() {
     const zoomScale = Math.max(MIN_FIX_TEXT_ZOOM_SCALE, Math.min(1, Math.sqrt(this.zoom / FIX_TEXT_REFERENCE_ZOOM)));
     return this.textScale * zoomScale;
@@ -345,6 +407,8 @@ export class Scope {
   reset() {
     for (const t of this.tracks.values()) this.removeTrack(t);
     this.tracks.clear();
+    this.conflictPairs = [];
+    store.trafficAlerts = [];
     this.trailsDirty = true;
   }
 
@@ -355,7 +419,7 @@ export class Scope {
 
     for (const ac of list) {
       const snap: Snap = { x: ac.position.x, y: ac.position.y, hdg: ac.heading };
-      const planCallsign = store.plans[ac.callsign]?.plan.callsign;
+      const planCallsign = store.planFor(ac)?.plan.callsign;
       const planName = typeof planCallsign === "string" ? planCallsign.trim() : "";
       const displayCallsign =
         spokenCallsign(planName) ??
@@ -369,6 +433,7 @@ export class Scope {
         this.labelLayer.addChild(label);
         tr = {
           callsign: ac.callsign,
+          name: displayCallsign,
           curr: snap,
           ac,
           sprite,
@@ -384,6 +449,7 @@ export class Scope {
       } else {
         tr.curr = snap;
         tr.ac = ac;
+        tr.name = displayCallsign;
         tr.seen = true;
       }
       if (ac.isOnGround) {
@@ -408,6 +474,92 @@ export class Scope {
       }
     }
     this.trailsDirty = true;
+    this.updateConflicts();
+  }
+
+  /** Ground-speed velocity in studs/s (x east, y south), for straight-line prediction. */
+  private velocity(t: Track): [number, number] {
+    const speed = Number.isFinite(t.ac.groundSpeed) ? t.ac.groundSpeed * GAME_KT_TO_STUDS_S : 0;
+    const heading = (t.curr.hdg * Math.PI) / 180;
+    return [Math.sin(heading) * speed, -Math.cos(heading) * speed];
+  }
+
+  /**
+   * Finds airborne pairs that have lost separation ("alert": inside the minimum with less than 1000 ft
+   * vertical) or will within the look-ahead window if both fly straight ("warn"), then publishes them.
+   * Runs once per tick, which is cheap at the aircraft counts this sees.
+   */
+  private updateConflicts() {
+    for (const t of this.tracks.values()) t.conflict = undefined;
+    this.conflictPairs = [];
+    const alerts: TrafficAlert[] = [];
+
+    if (this.trafficAlertsOn) {
+      const minimum = this.separationNm * STUDS_PER_NM;
+      const airborne = [...this.tracks.values()].filter((t) => !t.ac.isOnGround);
+      for (let i = 0; i < airborne.length; i++) {
+        const a = airborne[i];
+        for (let j = i + 1; j < airborne.length; j++) {
+          const b = airborne[j];
+          const verticalFt = Math.abs(a.ac.altitude - b.ac.altitude);
+          if (!(verticalFt < VERTICAL_SEPARATION_FT)) continue;
+
+          const dx = b.curr.x - a.curr.x;
+          const dy = b.curr.y - a.curr.y;
+          const distance = Math.hypot(dx, dy);
+          let level: TrafficAlert["level"] | null = null;
+          let inSeconds: number | undefined;
+          let closest: number | undefined;
+
+          if (distance < minimum) {
+            level = "alert";
+          } else {
+            const [avx, avy] = this.velocity(a);
+            const [bvx, bvy] = this.velocity(b);
+            const rvx = bvx - avx;
+            const rvy = bvy - avy;
+            const speedSq = rvx * rvx + rvy * rvy;
+            if (speedSq > 1e-6) {
+              const tClosest = -(dx * rvx + dy * rvy) / speedSq; // time of closest approach, seconds
+              if (tClosest > 0) {
+                const tCheck = Math.min(tClosest, CONFLICT_LOOKAHEAD_SECONDS);
+                const gap = Math.hypot(dx + rvx * tCheck, dy + rvy * tCheck);
+                if (gap < minimum) {
+                  level = "warn";
+                  inSeconds = tCheck;
+                  closest = gap;
+                }
+              }
+            }
+          }
+          if (!level) continue;
+
+          a.conflict = level === "alert" || a.conflict === "alert" ? "alert" : "warn";
+          b.conflict = level === "alert" || b.conflict === "alert" ? "alert" : "warn";
+          this.conflictPairs.push({ a, b, level });
+          alerts.push({
+            level,
+            aKey: a.callsign,
+            bKey: b.callsign,
+            aName: a.name,
+            bName: b.name,
+            distanceNm: distance / STUDS_PER_NM,
+            verticalFt,
+            inSeconds,
+            closestNm: closest === undefined ? undefined : closest / STUDS_PER_NM,
+          });
+        }
+      }
+    }
+
+    // Actual losses of separation first, then the soonest predicted ones.
+    alerts.sort(
+      (x, y) =>
+        (x.level === y.level ? 0 : x.level === "alert" ? -1 : 1) ||
+        (x.inSeconds ?? 0) - (y.inSeconds ?? 0) ||
+        x.distanceNm - y.distanceNm,
+    );
+    if (alerts.length || store.trafficAlerts.length) store.trafficAlerts = alerts;
   }
 
   private removeTrack(t: Track) {
@@ -443,7 +595,18 @@ export class Scope {
     let lx = 0;
     let ly = 0;
 
+    let measuring = false;
+
     const down = (e: PointerEvent) => {
+      if (e.button === 2) {
+        // Right-click and hold: draw a distance/heading line until release.
+        if (dragging || draggedLabel) return;
+        const start = this.measureEndAt(e.clientX, e.clientY);
+        this.measure = { a: start, b: { x: start.x, y: start.y } };
+        measuring = true;
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       if (e.button !== 0) return;
       const label = this.labelAt(e.clientX, e.clientY);
       if (label) {
@@ -461,6 +624,10 @@ export class Scope {
       canvas.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
+      if (measuring && this.measure) {
+        this.measure.b = this.measureEndAt(e.clientX, e.clientY);
+        return;
+      }
       if (draggedLabel) {
         if (this.tracks.get(draggedLabel.callsign) !== draggedLabel) {
           draggedLabel = null;
@@ -482,6 +649,11 @@ export class Scope {
       ly = e.clientY;
     };
     const up = (e: PointerEvent) => {
+      if (measuring && e.button === 2) {
+        measuring = false;
+        this.measure = null;
+        return;
+      }
       if (draggedLabel) {
         draggedLabel = null;
         return;
@@ -493,6 +665,8 @@ export class Scope {
     const cancel = () => {
       dragging = false;
       draggedLabel = null;
+      measuring = false;
+      this.measure = null;
     };
     const resetTagPosition = (e: MouseEvent) => {
       if (e.button !== 0) return;
@@ -530,6 +704,78 @@ export class Scope {
       canvas.removeEventListener("dblclick", resetTagPosition);
       canvas.removeEventListener("contextmenu", suppressContextMenu);
     });
+  }
+
+  /** Measuring-line end at a pointer position: snaps to an aircraft within 14px and then follows it. */
+  private measureEndAt(clientX: number, clientY: number): MeasureEnd {
+    const rect = this.app.canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    let best: Track | undefined;
+    let bestD = 14;
+    for (const t of this.tracks.values()) {
+      if (!t.sprite.visible) continue;
+      const d = Math.hypot(t.sprite.x - px, t.sprite.y - py);
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    if (best) return { x: best.curr.x, y: best.curr.y, track: best };
+    return { x: (px - this.ox) / this.zoom, y: (py - this.oy) / this.zoom };
+  }
+
+  /** Right-click-and-hold line: distance in the middle, heading from each end towards the other. */
+  private drawMeasure() {
+    const g = this.measureG;
+    g.clear();
+    const [headA, headB, dist] = this.measureLabels;
+    const hide = () => {
+      for (const label of this.measureLabels) label.visible = false;
+    };
+    const m = this.measure;
+    if (!m) return hide();
+
+    const z = this.zoom;
+    const ax = m.a.track ? m.a.track.curr.x : m.a.x;
+    const ay = m.a.track ? m.a.track.curr.y : m.a.y;
+    const bx = m.b.track ? m.b.track.curr.x : m.b.x;
+    const by = m.b.track ? m.b.track.curr.y : m.b.y;
+    const sx1 = ax * z + this.ox;
+    const sy1 = ay * z + this.oy;
+    const sx2 = bx * z + this.ox;
+    const sy2 = by * z + this.oy;
+    const len = Math.hypot(sx2 - sx1, sy2 - sy1);
+    if (len < 4) return hide();
+
+    g.moveTo(sx1, sy1).lineTo(sx2, sy2).circle(sx1, sy1, 3).circle(sx2, sy2, 3);
+    g.stroke({ width: 1, color: COLOR.selected, pixelLine: true });
+
+    const wdx = bx - ax;
+    const wdy = by - ay;
+    const bearing = ((Math.atan2(wdx, -wdy) * 180) / Math.PI + 360) % 360; // -y is north
+    const ux = (sx2 - sx1) / len;
+    const uy = (sy2 - sy1) / len;
+    let nx = -uy;
+    let ny = ux;
+    if (ny > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const place = (label: BitmapText, text: string, x: number, y: number) => {
+      label.text = text;
+      label.scale.set(this.textScale);
+      label.position.set(x, y);
+      label.visible = true;
+    };
+    place(headA, formatHeading(bearing), sx1 - ux * 26, sy1 - uy * 26);
+    place(headB, formatHeading(bearing + 180), sx2 + ux * 26, sy2 + uy * 26);
+    place(
+      dist,
+      `${(Math.hypot(wdx, wdy) / STUDS_PER_NM).toFixed(1)} NM`,
+      (sx1 + sx2) / 2 + nx * 14,
+      (sy1 + sy2) / 2 + ny * 14,
+    );
   }
 
   private labelAt(clientX: number, clientY: number) {
@@ -596,6 +842,7 @@ export class Scope {
 
     this.updateFixes(W, H);
     this.updateAircraft(W, H);
+    this.drawMeasure();
   }
 
   private updateMapOutline(width: number, height: number, zoom: number) {
@@ -657,11 +904,15 @@ export class Scope {
 
       const color = ac.isEmergencyOccuring
         ? COLOR.emergency
-        : selected
-          ? COLOR.selected
-          : ac.isOnGround
-            ? COLOR.ground
-            : COLOR.target;
+        : t.conflict === "alert"
+          ? COLOR.alert
+          : t.conflict === "warn"
+            ? COLOR.warn
+            : selected
+              ? COLOR.selected
+              : ac.isOnGround
+                ? COLOR.ground
+                : COLOR.target;
       t.sprite.position.set(sx, sy);
       t.sprite.rotation = (curr.hdg * Math.PI) / 180;
       t.sprite.tint = color;
@@ -691,6 +942,49 @@ export class Scope {
     if (anyLeader) this.leaderG.stroke({ width: 1, color: COLOR.trail, pixelLine: true });
     if (anyGroundLeader) this.groundLeaderG.stroke({ width: 1, color: COLOR.ground, pixelLine: true });
     if (anyVector) this.vectorG.stroke({ width: 1, color: COLOR.trail, pixelLine: true });
+    this.drawSeparation(W, H);
+  }
+
+  /** Separation circles (half the separation minimum, so touching circles = minimum) and conflict lines. */
+  private drawSeparation(W: number, H: number) {
+    const g = this.ringG;
+    g.clear();
+    const z = this.zoom;
+    const radius = (this.separationNm / 2) * STUDS_PER_NM * z;
+    const toScreen = (t: Track): [number, number] => [t.curr.x * z + this.ox, t.curr.y * z + this.oy];
+
+    if (this.separationCircles) {
+      const normal: [number, number][] = [];
+      const warn: [number, number][] = [];
+      const alert: [number, number][] = [];
+      for (const t of this.tracks.values()) {
+        if (t.ac.isOnGround) continue;
+        const [sx, sy] = toScreen(t);
+        if (sx < -radius || sx > W + radius || sy < -radius || sy > H + radius) continue;
+        (t.conflict === "alert" ? alert : t.conflict === "warn" ? warn : normal).push([sx, sy]);
+      }
+      const ring = (points: [number, number][], style: { width: number; color: number; alpha: number }) => {
+        if (!points.length) return;
+        for (const [x, y] of points) g.circle(x, y, radius);
+        g.stroke(style);
+      };
+      ring(normal, { width: 1, color: COLOR.trail, alpha: 0.35 });
+      ring(warn, { width: 1.5, color: COLOR.warn, alpha: 0.9 });
+      ring(alert, { width: 2, color: COLOR.alert, alpha: 1 });
+    }
+
+    // A line between the two aircraft of each conflict, so it's clear who is involved.
+    for (const level of ["warn", "alert"] as const) {
+      let any = false;
+      for (const pair of this.conflictPairs) {
+        if (pair.level !== level) continue;
+        const [ax, ay] = toScreen(pair.a);
+        const [bx, by] = toScreen(pair.b);
+        g.moveTo(ax, ay).lineTo(bx, by);
+        any = true;
+      }
+      if (any) g.stroke({ width: level === "alert" ? 2 : 1.5, color: level === "alert" ? COLOR.alert : COLOR.warn, alpha: 0.9 });
+    }
   }
 
   // ---------------------------------------------------------------- drawing

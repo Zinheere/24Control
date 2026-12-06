@@ -26,7 +26,7 @@
   }
 
   const COLUMNS: Column[] = [
-    { key: "callsign", label: "Callsign", width: 110 },
+    { key: "callsign", label: "Callsign", width: 120, max: 32 },
     { key: "aircraft", label: "Acft", width: 60, max: 16 },
     { key: "status", label: "Status", width: 96 },
     { key: "departing", label: "Dep", width: 30, max: 8, tight: true },
@@ -39,9 +39,12 @@
     { key: "assr", label: "ASSR", width: 62, max: 8 },
     { key: "cleared", label: "Cleared", width: 56 },
   ];
-  const TABLE_WIDTH = COLUMNS.reduce((sum, column) => sum + column.width, 0);
+  const BASE_TABLE_WIDTH = COLUMNS.reduce((sum, column) => sum + column.width, 0);
+  /** Strip size multiplier from the settings panel; scales fonts, padding and column widths together. */
+  const scale = $derived(store.stripScale);
+  const tableWidth = $derived(Math.round(BASE_TABLE_WIDTH * scale));
 
-  const PLAN_KEYS: string[] = ["aircraft", "departing", "arriving", "flightlevel", "route"];
+  const PLAN_KEYS: string[] = ["callsign", "aircraft", "departing", "arriving", "flightlevel", "route"];
   const STRIP_FIELD_KEYS: string[] = ["runway", "sidStar", "clearedFl", "assr"];
   const isPlanKey = (key: string): key is PlanKey => PLAN_KEYS.includes(key);
   const isStripFieldKey = (key: string): key is StripFieldKey => STRIP_FIELD_KEYS.includes(key);
@@ -63,6 +66,14 @@
   const airportCodes = $derived(win.airports ?? (win.airport ? [win.airport] : []));
   const airportsByCode = $derived(new Map(store.airports.map((a) => [a.icao, a])));
   const acftBy = $derived(new Map(store.acft.map((a) => [a.callsign, a])));
+  /** Fallback for plans filed under a different callsign: aircraft by pilot name, only those with no plan of their own. */
+  const acftByPlayer = $derived(
+    new Map(
+      store.acft
+        .filter((a) => a.playerName && !store.plans[a.callsign])
+        .map((a) => [a.playerName.trim().toLowerCase(), a]),
+    ),
+  );
   const aircraftHues = $derived.by(() => {
     const callsigns = [...new Set(Object.values(store.plans).map((record) => record.plan.realcallsign))]
       .filter(Boolean)
@@ -86,7 +97,7 @@
       const airport = airportsByCode.get(airportCode);
       for (const rec of Object.values(store.plans)) {
         const p = rec.plan;
-        const ac = acftBy.get(p.realcallsign);
+        const ac = acftBy.get(p.realcallsign) ?? acftByPlayer.get((p.robloxName ?? "").trim().toLowerCase());
         let bay: Bay | null = null;
         if (p.departing === airportCode) bay = "dep";
         else if (p.arriving === airportCode) bay = "arr";
@@ -132,6 +143,7 @@
 
   /** The value straight from the flight plan, with "N/A" treated as empty. */
   function planValue(p: FlightPlan, key: PlanKey): string {
+    if (key === "callsign") return callsignText(p);
     const value = p[key] ?? "";
     return key === "route" && value === "N/A" ? "" : value;
   }
@@ -198,8 +210,7 @@
   function onRowDblClick(e: MouseEvent, r: Row) {
     const field = (e.target as HTMLElement).closest<HTMLElement>("td[data-field]")?.dataset.field;
     if (!field) return;
-    if (field === "callsign") bus.focus(r.p.realcallsign);
-    else if (isEditKey(field)) editing = { cs: r.p.realcallsign, field };
+    if (isEditKey(field)) editing = { cs: r.p.realcallsign, field };
   }
 
   function editKeydown(e: KeyboardEvent & { currentTarget: EventTarget & HTMLInputElement }) {
@@ -283,11 +294,11 @@
   }
 </script>
 
-<div class="bay">
-  <table style:width="{TABLE_WIDTH}px">
+<div class="bay" style:--s={scale}>
+  <table style:width="{tableWidth}px">
     <colgroup>
       {#each COLUMNS as column (column.key)}
-        <col style:width="{column.width}px" />
+        <col style:width="{Math.round(column.width * scale)}px" />
       {/each}
     </colgroup>
     <thead>
@@ -321,8 +332,32 @@
         >
           {#each COLUMNS as column (column.key)}
             {#if column.key === "callsign"}
-              <td class="callsign" data-field="callsign" title="Double-click to find on scope">
-                <b>{callsignText(r.p)}</b>
+              <td class="callsign" data-field="callsign" title="Double-click to edit">
+                {#if editing?.cs === cs && editing.field === "callsign"}
+                  <input
+                    use:focusSelect
+                    aria-label="Callsign"
+                    maxlength={column.max}
+                    value={rawValue(r.p, r.st, "callsign")}
+                    onclick={stop}
+                    onkeydown={editKeydown}
+                    onblur={(e) => finishEdit(e.currentTarget, r, i, "callsign")}
+                  />
+                {:else}
+                  <button
+                    class="locate"
+                    type="button"
+                    title="Find on scope"
+                    aria-label="Find {shownValue(r.p, r.st, 'callsign')} on scope"
+                    onclick={(e) => {
+                      stop(e);
+                      select(cs);
+                      bus.focus(cs);
+                    }}
+                    ondblclick={stop}
+                  >⌖</button>
+                  <b>{shownValue(r.p, r.st, "callsign")}</b>
+                {/if}
               </td>
             {:else if column.key === "status"}
               <td data-field="status">
@@ -390,11 +425,11 @@
   table {
     border-collapse: collapse;
     table-layout: fixed;
-    font-size: 11px;
+    font-size: calc(11px * var(--s, 1));
   }
   th,
   td {
-    padding: 3px 2px;
+    padding: calc(3px * var(--s, 1)) calc(2px * var(--s, 1));
     border-bottom: 1px solid var(--ui-border);
     text-align: left;
     overflow: hidden;
@@ -412,13 +447,13 @@
     text-align: center;
   }
   td.tight input {
-    padding: 2px 0;
+    padding: calc(2px * var(--s, 1)) 0;
     text-align: center;
   }
   th {
     background: var(--interface-primary);
     color: var(--text-secondary);
-    font-size: 10px;
+    font-size: calc(10px * var(--s, 1));
     font-weight: normal;
   }
   tbody tr {
@@ -450,6 +485,19 @@
   .callsign {
     cursor: pointer;
   }
+  .locate {
+    margin: 0 calc(3px * var(--s, 1)) 0 0;
+    padding: 0 calc(2px * var(--s, 1));
+    border: 0;
+    background: none;
+    color: var(--text-secondary);
+    font-size: inherit;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .locate:hover {
+    color: var(--text-primary);
+  }
   .dim {
     color: var(--text-secondary);
   }
@@ -457,16 +505,16 @@
     width: 100%;
     box-sizing: border-box;
     min-width: 0;
-    padding: 2px;
-    font-size: 10px;
+    padding: calc(2px * var(--s, 1));
+    font-size: calc(10px * var(--s, 1));
     user-select: text;
   }
   select {
     width: 100%;
     box-sizing: border-box;
     min-width: 0;
-    padding: 1px;
-    font-size: 10px;
+    padding: calc(1px * var(--s, 1));
+    font-size: calc(10px * var(--s, 1));
   }
   select.auto {
     color: var(--text-secondary);
@@ -474,6 +522,13 @@
   }
   .cleared {
     text-align: center;
+  }
+  .cleared input[type="checkbox"] {
+    width: calc(13px * var(--s, 1));
+    height: calc(13px * var(--s, 1));
+    margin: 0;
+    padding: 0;
+    vertical-align: middle;
   }
   .empty {
     padding: 12px;

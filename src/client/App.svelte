@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { store } from "./store.svelte.ts";
+  import { bus, store } from "./store.svelte.ts";
   import { startNet, stopNet } from "./net.ts";
   import { Scope } from "./scope/Scope.ts";
   import type { MapData } from "../shared/protocol.ts";
@@ -12,17 +12,28 @@
   import TimerPanel from "./TimerPanel.svelte";
 
   const LS_SETTINGS = "24control.settings";
-  const SETTING_DEFAULTS = { scopeTextSize: 13, islandOutlineWidth: 1, vectorDurationSeconds: 30, historyDurationSeconds: 30 };
+  const SETTING_DEFAULTS = {
+    scopeTextSize: 13,
+    islandOutlineWidth: 1,
+    vectorDurationSeconds: 30,
+    historyDurationSeconds: 30,
+    stripSize: 1,
+    separationNm: 3,
+  };
   const SETTING_RANGES: Record<keyof typeof SETTING_DEFAULTS, [number, number]> = {
     scopeTextSize: [8, 24],
     islandOutlineWidth: [0.5, 2],
     vectorDurationSeconds: [10, 60],
     historyDurationSeconds: [10, 60],
+    stripSize: [0.7, 1.6],
+    separationNm: [1, 10],
   };
+  const TOGGLE_DEFAULTS = { trafficAlerts: true, separationCircles: false };
+  type Settings = typeof SETTING_DEFAULTS & typeof TOGGLE_DEFAULTS;
 
   /** Read saved settings from this device, ignoring anything missing or out of range. */
-  function loadSettings(): typeof SETTING_DEFAULTS {
-    const settings = { ...SETTING_DEFAULTS };
+  function loadSettings(): Settings {
+    const settings: Settings = { ...SETTING_DEFAULTS, ...TOGGLE_DEFAULTS };
     try {
       const raw = localStorage.getItem(LS_SETTINGS);
       const saved: unknown = raw ? JSON.parse(raw) : null;
@@ -31,6 +42,10 @@
           const value = (saved as Record<string, unknown>)[key];
           const [min, max] = SETTING_RANGES[key];
           if (typeof value === "number" && Number.isFinite(value) && value >= min && value <= max) settings[key] = value;
+        }
+        for (const key of Object.keys(TOGGLE_DEFAULTS) as (keyof typeof TOGGLE_DEFAULTS)[]) {
+          const value = (saved as Record<string, unknown>)[key];
+          if (typeof value === "boolean") settings[key] = value;
         }
       }
     } catch (error) {
@@ -43,7 +58,16 @@
     try {
       localStorage.setItem(
         LS_SETTINGS,
-        JSON.stringify({ scopeTextSize, islandOutlineWidth, vectorDurationSeconds, historyDurationSeconds }),
+        JSON.stringify({
+          scopeTextSize,
+          islandOutlineWidth,
+          vectorDurationSeconds,
+          historyDurationSeconds,
+          stripSize,
+          separationNm,
+          trafficAlerts,
+          separationCircles,
+        }),
       );
     } catch {
       /* storage full or unavailable */
@@ -63,6 +87,11 @@
   let islandOutlineWidth = $state(savedSettings.islandOutlineWidth);
   let vectorDurationSeconds = $state(savedSettings.vectorDurationSeconds);
   let historyDurationSeconds = $state(savedSettings.historyDurationSeconds);
+  let stripSize = $state(savedSettings.stripSize);
+  let trafficAlerts = $state(savedSettings.trafficAlerts);
+  let separationCircles = $state(savedSettings.separationCircles);
+  let separationNm = $state(savedSettings.separationNm);
+  store.stripScale = savedSettings.stripSize;
   let activeScope: Scope | undefined;
   let onlineStationsElement: HTMLElement;
 
@@ -141,17 +170,13 @@
     return best?.wind;
   }
 
-  /** Airports with a staffed station; a staffed CTR counts as its host airport. */
+  /** Winds only for top-down airports: those controlled top-down by a currently staffed CTR. */
   const controlledWinds = $derived.by(() => {
     const codes = new Set<string>();
     for (const station of store.controllers) {
-      if (!station.holder) continue;
-      if (station.position === "CTR") {
-        const host = store.airports.find((entry) => entry.ctrControllers.includes(station.airport));
-        if (host) codes.add(host.icao);
-      } else {
-        codes.add(station.airport);
-      }
+      if (!station.holder || station.position !== "CTR") continue;
+      const host = store.airports.find((entry) => entry.ctrControllers.includes(station.airport));
+      for (const code of host?.topDowns ?? []) codes.add(code);
     }
     return [...codes].sort().map((code) => ({ code, wind: windFor(code) }));
   });
@@ -241,6 +266,9 @@
       scope.setIslandOutlineWidth(islandOutlineWidth);
       scope.setVectorDuration(vectorDurationSeconds);
       scope.setHistoryDuration(historyDurationSeconds);
+      scope.setSeparationMinimum(separationNm);
+      scope.setSeparationCircles(separationCircles);
+      scope.setTrafficAlerts(trafficAlerts);
       try {
         const res = await fetch("/api/map");
         const map = (await res.json()) as MapData;
@@ -395,7 +423,99 @@
           saveSettings();
         }}
       />
+      <label for="strip-size">
+        <span>Strip size</span>
+        <output>{Math.round(stripSize * 100)}%</output>
+      </label>
+      <input
+        id="strip-size"
+        type="range"
+        min="0.7"
+        max="1.6"
+        step="0.05"
+        value={stripSize}
+        oninput={(event) => {
+          stripSize = Number(event.currentTarget.value);
+          store.stripScale = stripSize;
+          saveSettings();
+        }}
+      />
+      <label class="toggle" for="traffic-alerts" title="Flag airborne aircraft that lose, or are about to lose, separation">
+        <input
+          id="traffic-alerts"
+          type="checkbox"
+          checked={trafficAlerts}
+          onchange={(event) => {
+            trafficAlerts = event.currentTarget.checked;
+            activeScope?.setTrafficAlerts(trafficAlerts);
+            saveSettings();
+          }}
+        />
+        <span>Traffic alerts</span>
+      </label>
+      <label class="toggle" for="separation-circles" title="Draw a circle around each airborne aircraft">
+        <input
+          id="separation-circles"
+          type="checkbox"
+          checked={separationCircles}
+          onchange={(event) => {
+            separationCircles = event.currentTarget.checked;
+            activeScope?.setSeparationCircles(separationCircles);
+            saveSettings();
+          }}
+        />
+        <span>Separation circles</span>
+      </label>
+      <label
+        for="separation-minimum"
+        title="Circles are drawn at half this distance, so two touching circles mean separation is at the minimum. Vertical minimum is 1000 ft."
+      >
+        <span>Separation minimum</span>
+        <output>{separationNm.toFixed(1)} NM</output>
+      </label>
+      <input
+        id="separation-minimum"
+        type="range"
+        min="1"
+        max="10"
+        step="0.5"
+        value={separationNm}
+        oninput={(event) => {
+          separationNm = Number(event.currentTarget.value);
+          activeScope?.setSeparationMinimum(separationNm);
+          saveSettings();
+        }}
+      />
     </div>
+  {/if}
+
+  {#if trafficAlerts && store.trafficAlerts.length}
+    <section class="traffic-alerts" aria-label="Traffic alerts" aria-live="polite">
+      {#each store.trafficAlerts.slice(0, 6) as alert (`${alert.aKey}|${alert.bKey}`)}
+        <button
+          class="traffic-alert"
+          class:lost={alert.level === "alert"}
+          title="Click to centre on {alert.aName}"
+          onclick={() => {
+            store.selected = alert.aKey;
+            bus.focus(alert.aKey);
+          }}
+        >
+          <b>{alert.level === "alert" ? "ALERT" : "CONFLICT"}</b>
+          <span>{alert.aName} / {alert.bName}</span>
+          <span class="detail">
+            {#if alert.level === "alert"}
+              {alert.distanceNm.toFixed(1)} NM · {Math.round(alert.verticalFt)} ft
+            {:else}
+              {Math.round(alert.inSeconds ?? 0)}s · {(alert.closestNm ?? 0).toFixed(1)} NM · {Math.round(alert.verticalFt)} ft
+            {/if}
+          </span>
+        </button>
+      {/each}
+      {#if store.trafficAlerts.length > 6}
+        <span class="more">+{store.trafficAlerts.length - 6} more</span>
+      {/if}
+    </section>
   {/if}
 
   <div class="right-panel">
@@ -518,6 +638,59 @@
     border-radius: 4px;
     pointer-events: auto;
     z-index: 100000;
+  }
+  .traffic-alerts {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: grid;
+    gap: 4px;
+    width: min(360px, calc(100vw - 16px));
+    max-width: calc(100vw - 800px);
+    min-width: 260px;
+    pointer-events: none;
+    z-index: 99999;
+  }
+  .traffic-alert {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 8px;
+    padding: 4px 8px;
+    border: 1px solid var(--warn-color, #ffa31a);
+    border-radius: 4px;
+    background: #3d2a0a;
+    color: var(--text-primary);
+    font-size: 12px;
+    text-align: left;
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  .traffic-alert.lost {
+    border-color: #ff3b3b;
+    background: #4a1414;
+    animation: alert-flash 1s steps(2, jump-none) infinite;
+  }
+  .traffic-alert .detail {
+    grid-column: 2;
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .traffic-alerts .more {
+    color: var(--text-secondary);
+    font-size: 11px;
+    text-align: center;
+  }
+  @keyframes alert-flash {
+    50% {
+      background: #6b1d1d;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .traffic-alert.lost {
+      animation: none;
+    }
   }
   .setup-backdrop {
     position: absolute;

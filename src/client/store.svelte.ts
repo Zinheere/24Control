@@ -18,6 +18,23 @@ export interface WinState {
   z: number;
 }
 
+/** A pair of airborne aircraft that has lost, or is about to lose, separation. */
+export interface TrafficAlert {
+  /** "alert" = separation already lost; "warn" = predicted within the look-ahead window. */
+  level: "alert" | "warn";
+  /** Real callsigns, used to find the aircraft on the scope. */
+  aKey: string;
+  bKey: string;
+  /** Display callsigns as shown on the scope tags. */
+  aName: string;
+  bName: string;
+  distanceNm: number;
+  verticalFt: number;
+  /** Predicted only: seconds until closest approach, and the distance then. */
+  inSeconds?: number;
+  closestNm?: number;
+}
+
 const LS_WINDOWS = "24control.windows";
 const LS_SERVER = "24control.server";
 
@@ -45,12 +62,37 @@ class Store {
   windows = $state<WinState[]>([]);
   zTop = $state(1);
 
+  /** Strip bay size multiplier (1 = default). Set from the settings panel. */
+  stripScale = $state(1);
+  /** Conflicts between airborne aircraft, recomputed by the scope on every tick. */
+  trafficAlerts = $state.raw<TrafficAlert[]>([]);
+
   constructor() {
     this.persist();
   }
 
-  get selectedAircraft(): Aircraft | undefined {
+  get selectedAircraft(): AircraftItem | undefined {
     return this.acft.find((a) => a.callsign === this.selected);
+  }
+
+  /**
+   * The flight plan for an aircraft. Matches the in-game callsign first; if the plan was filed under a
+   * different callsign, falls back to the newest plan from the same Roblox user, unless that plan
+   * already belongs to another aircraft that is currently flying.
+   */
+  planFor(ac: { callsign: string; playerName?: string }): Plan | undefined {
+    const direct = this.plans[ac.callsign];
+    if (direct) return direct;
+    const player = ac.playerName?.trim().toLowerCase();
+    if (!player) return undefined;
+    let best: Plan | undefined;
+    for (const rec of Object.values(this.plans)) {
+      if (rec.plan.robloxName.trim().toLowerCase() !== player) continue;
+      if (best && rec.receivedAt <= best.receivedAt) continue;
+      if (this.acft.some((a) => a.callsign === rec.plan.realcallsign)) continue;
+      best = rec;
+    }
+    return best;
   }
 
   setServer(s: Server) {
@@ -124,6 +166,7 @@ class Store {
   resetLive() {
     this.plans = {};
     this.acft = [];
+    this.trafficAlerts = [];
     this.selected = null;
   }
 }

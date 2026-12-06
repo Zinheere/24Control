@@ -58,6 +58,7 @@ export type Bay = v.InferOutput<typeof Bay>;
 
 /** Per-strip display overrides for flight-plan fields. The plan itself is never changed. */
 export const StripEdits = v.object({
+  callsign: v.optional(v.pipe(v.string(), v.maxLength(32))),
   aircraft: v.optional(v.pipe(v.string(), v.maxLength(16))),
   departing: v.optional(v.pipe(v.string(), v.maxLength(8))),
   arriving: v.optional(v.pipe(v.string(), v.maxLength(8))),
