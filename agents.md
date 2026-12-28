@@ -6,8 +6,8 @@ The goal is **one repo, one package.json, one process, one SQLite file**. Nothin
 
 | Layer | Choice | Why |
 |---|---|---|
-| Runtime | Node 24 LTS, TypeScript | Runs `.ts` files directly (type stripping), so there's no server build step. Use erasable syntax only (no `enum`). |
-| HTTP + static | `node:http` + `sirv` | No web framework needed. You only serve the built client and a `/health` route. |
+| Runtime | Node 24 LTS (or Node 22.18+), TypeScript | Runs `.ts` files directly (type stripping), so there's no server build step. Use erasable syntax only (no `enum`). |
+| HTTP + static | `node:http` + `sirv` | No web framework needed. You only serve the built client, `/health`, `/api/version`, and `/api/map`. |
 | WebSockets | `ws` | Used for the upstream connection to 24data and for your own clients. |
 | Validation | `valibot` (or `zod`) | Validates upstream messages and the JSON data files. The API is v0, so validate defensively. |
 | Persistence | `better-sqlite3` (WAL mode) | One file, synchronous API, no daemon. Handles flight plans and strip state. |
@@ -22,24 +22,26 @@ The goal is **one repo, one package.json, one process, one SQLite file**. Nothin
 24control/
 ├─ package.json
 ├─ data/
-│  ├─ airports/IRFD.json ...     one file per airport
-│  ├─ fixes.json
-│  └─ source-svg/                original SVGs, build input only
+│  ├─ airports.json              all airports, bounds, frequencies, topDowns
+│  ├─ fixes.json                 VOR/fix/NDB points
+│  └─ msas.json                  minimum sector altitude polygons and labels
 ├─ scripts/
-│  ├─ svg-to-json.ts             one-time/rebuild extractor
-│  └─ validate-data.ts           runs in CI and before deploy
+│  └─ validate-data.ts           runs before deploy / in CI
 ├─ src/
-│  ├─ shared/                    types, schemas, units.ts, protocol.ts
+│  ├─ shared/                    callsigns.ts, protocol.ts, schemas.ts, units.ts
 │  ├─ server/
 │  │  ├─ main.ts                 http + ws + wiring
 │  │  ├─ upstream.ts             24data client, reconnect, adapter
 │  │  ├─ cache.ts                aircraft, controllers, ATIS
-│  │  ├─ plans.ts                flight plan store (SQLite)
+│  │  ├─ data.ts                 loads and validates data/*.json
+│  │  ├─ plans.ts                flight plan + strip store (SQLite)
 │  │  └─ fanout.ts               1 Hz broadcast
 │  └─ client/
-│     ├─ scope/                  Pixi: layers, interpolation, input
-│     ├─ windows/                Window.svelte, StripBay, ChartViewer
-│     └─ store.ts                one small reactive store
+│     ├─ scope/Scope.ts          Pixi: layers, BitmapFont, SVG outline, input
+│     ├─ windows/                Window, StripBay, InfoPanel, TimerPanel, RunwayPanel
+│     ├─ world-map.svg           island landmass/outline source (filled outer shapes)
+│     ├─ airports/               optional ground diagrams
+│     └─ store.svelte.ts         one small Svelte 5 reactive store
 └─ var/ (gitignored, or outside the repo)
    └─ 24control.db
 ```
@@ -58,6 +60,10 @@ CREATE TABLE flight_plans (
 );
 CREATE TABLE strips (
   realcallsign TEXT, airport TEXT, bay TEXT, position INTEGER, note TEXT,
+  runway TEXT NOT NULL DEFAULT '', sid_star TEXT NOT NULL DEFAULT '',
+  cleared_fl TEXT NOT NULL DEFAULT '', assr TEXT NOT NULL DEFAULT '',
+  ifr_cleared INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '',
+  edits TEXT NOT NULL DEFAULT '{}',
   PRIMARY KEY (realcallsign, airport)
 );
 ```
@@ -80,11 +86,11 @@ CREATE TABLE strips (
 5. `labelLayer` (screen-space): datablocks and leader lines
 6. `toolLayer`: measure tool, selection
 
-**Crisp text at any zoom.** Don't scale text with the world. Keep text objects in a screen-space layer, and each frame set each label's position to `world.toGlobal(point)` with a fixed font size. Use Pixi's dynamic **BitmapText** for fixes and datablocks: it's the fastest option for hundreds of labels, and with `resolution = devicePixelRatio` it stays sharp. Cull labels for off-screen objects, and apply declutter by zoom level.
+**Crisp text at any zoom.** Don't scale text with the world. Keep text objects in a screen-space layer, and each frame set each label's position to `world.toGlobal(point)` with a fixed font size. Use Pixi's dynamic **BitmapText** for fixes and datablocks: it's the fastest option for hundreds of labels, and with `resolution = Math.max(2, devicePixelRatio)` it stays sharp. Always await `document.fonts.load('500 13px "JetBrains Mono Variable"', ...)` before `BitmapFont.install()` so mobile browsers don't rasterize the atlas with a fallback serif font, and use `"JetBrains Mono Variable"` (matching `@fontsource-variable/jetbrains-mono`). Cull labels for off-screen objects, and apply declutter by zoom level.
 
-**Crisp lines at any zoom.** Draw geometry with `Graphics` using `pixelLine: true` for hairlines like range rings and boundaries. For thicker features such as runways, redraw or rescale the stroke width on zoom change so it stays visually constant.
+**Crisp lines at any zoom.** Draw geometry with `Graphics` using `pixelLine: true` for hairlines like range rings and boundaries. For island outlines, `Scope.ts` clones `<path>` and `<polygon>` shapes from `src/client/world-map.svg` (skipping `<defs>`/`<style>`, stripping `class`/`style`, setting `fill="none"` and `vector-effect="non-scaling-stroke"`).
 
-**Vector map from JSON, not SVG at runtime.** Run `scripts/svg-to-json.ts` once to extract your SVG paths into the JSON data and flatten curves into polylines. The client only ever draws JSON. This gives you per-feature layers, toggles, and hit-testing, which a raster or embedded SVG can't.
+**World map SVG conventions.** `src/client/world-map.svg` is loaded at runtime both as a tinted PixiJS fill sprite (replacing `fill: #1c1c1c` with `#ffffff` so theme tinting works) and as the SVG outline overlay. Keep each island as a single closed outer `<path>` or `<polygon>` with no inner hole subpaths or zero-area artifact specks. Outline thickness is adjustable from `0.1` to `1.0` px.
 
 ```json
 {
@@ -138,10 +144,13 @@ type ServerMsg =
 
 Windows are plain DOM overlaid on the Pixi canvas, so they never fight the renderer for pointer events (set `pointer-events: none` on the overlay root and `auto` on windows).
 
-- **Window.svelte**: title bar drag, edge resize, close/minimize, z-order on focus, position and size saved to localStorage.
+- **Window.svelte**: title bar drag, edge resize, close/minimize, z-order on focus, position and size saved to localStorage, optional dynamic `title` prop (used for live counts).
+- **UI scale**: `.overlay` uses `style:zoom={uiScale}` and `--ui-scale={uiScale}` (`0.7`–`1.6`, committed on slider release via `uiScaleDraft`). Divide viewport dimensions (`100vw`, `vh`, `window.innerWidth/Height`) and pointer coordinates by `uiScale` / `store.uiScale` in window dragging, resizing, context menus, and default positioning.
+- **Control bar toggles**: toolbar window buttons (`DEP`/`ARR`/`ENR`, `Runways`, `Info`, `Stations`, `Timer`, `Settings`) toggle their window open/closed (closing if open and visible, restoring if minimized).
+- **Online stations window**: fixed-width (`280px`, non-resizable) floating window starting top-right on load and session start, showing merged `Position` formatted as `AIRPORT_CODE` (e.g. `IOCC_CTR`), `Freq`, and `Username`.
+- **Runways window**: non-resizable and sized tightly to its content (`max-content` width/height, `max-height: calc(70vh / var(--ui-scale, 1))` with scrolling for multi-airport CTR lists).
 - **Strip bays**: local airport windows show Departures and Arrivals only. CTR windows merge each bay across all airports in the selected centre's `topDowns` and also show Enroute (aircraft within 60 NM of a top-down airport whose plan touches none of the merged airports; each aircraft is listed once). Classification comes from the plan: `departing === icao` is a departure and `arriving === icao` is an arrival.
 - Strips are drag-sortable (native pointer events or a tiny sortable helper), with click-to-select that highlights the target on the scope, and vice versa.
-- **Chart viewer** (optional): a window with an `<img>` or `<iframe>` from a user-supplied URL, with CSS-transform pan and zoom. Charts are user-provided links and not part of the API, so don't bundle them. For PDFs, let the browser's built-in viewer handle them through an iframe instead of adding pdf.js.
 
 ## Upstream connection
 
@@ -153,11 +162,11 @@ Windows are plain DOM overlaid on the Pixi canvas, so they never fight the rende
 
 Your server serves the built client and the WebSocket on a **single port**, so the tunnel needs just one ingress rule. Cloudflare closes idle WebSockets after roughly 100 s, but the 1 Hz tick keeps them active. Add a lightweight client `ping` every ~30 s so quiet sessions survive and dead ones get detected. Use a relative `wss://${location.host}/ws` URL on the client so dev and prod need no config.
 
-## Dependencies (about 8 total)
+## Dependencies
 
-Runtime: `ws`, `sirv`, `better-sqlite3`, `valibot`
+Runtime: `ws`, `sirv`, `better-sqlite3`, `valibot`, `@fontsource-variable/jetbrains-mono`
 Client: `pixi.js`, `svelte`
-Dev: `vite`, `@sveltejs/vite-plugin-svelte`, `typescript`
+Dev: `vite`, `@sveltejs/vite-plugin-svelte`, `typescript`, `@types/better-sqlite3`, `@types/node`, `@types/ws`
 
 ## Build order
 
@@ -389,4 +398,4 @@ const distanceNM = (a, b) =>
 - ❌ Don't assume schema stability; validate fields defensively.
 
 ## DEV NOTES
-- Increment version every prompt in package.json and package-lock.json
+- Increment version every prompt in `package.json` (and `package-lock.json` if present; this repo currently uses `bun.lock`).
