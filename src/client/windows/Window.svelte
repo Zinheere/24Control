@@ -139,7 +139,7 @@
   }
   .body.fit-scroll {
     flex: 0 0 auto;
-    max-height: 70vh;
+    max-height: calc(70vh / var(--ui-scale, 1));
     overflow: auto;
   }
   .body.minimized {

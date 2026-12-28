@@ -18,14 +18,14 @@
     islandOutlineWidth: 1,
     vectorDurationSeconds: 30,
     historyDurationSeconds: 30,
-    stripSize: 1,
+    uiScale: 1,
   };
   const SETTING_RANGES: Record<keyof typeof SETTING_DEFAULTS, [number, number]> = {
     scopeTextSize: [8, 24],
-    islandOutlineWidth: [0.5, 2],
+    islandOutlineWidth: [0.1, 1],
     vectorDurationSeconds: [10, 60],
     historyDurationSeconds: [10, 60],
-    stripSize: [0.7, 1.6],
+    uiScale: [0.7, 1.6],
   };
   const TOGGLE_DEFAULTS = { trafficAlerts: true, separationCircles: false, autoFillRunway: true };
   const THEME_DEFAULTS = {
@@ -148,7 +148,7 @@
           islandOutlineWidth,
           vectorDurationSeconds,
           historyDurationSeconds,
-          stripSize,
+          uiScale,
 
           trafficAlerts,
           separationCircles,
@@ -173,13 +173,14 @@
   let islandOutlineWidth = $state(savedSettings.islandOutlineWidth);
   let vectorDurationSeconds = $state(savedSettings.vectorDurationSeconds);
   let historyDurationSeconds = $state(savedSettings.historyDurationSeconds);
-  let stripSize = $state(savedSettings.stripSize);
+  let uiScale = $state(savedSettings.uiScale);
+  let uiScaleDraft = $state(savedSettings.uiScale);
   let trafficAlerts = $state(savedSettings.trafficAlerts);
   let separationCircles = $state(savedSettings.separationCircles);
   let autoFillRunway = $state(savedSettings.autoFillRunway);
   let themeColors = $state({ ...savedSettings.themeColors });
 
-  store.stripScale = savedSettings.stripSize;
+  store.uiScale = savedSettings.uiScale;
   let activeScope: Scope | undefined;
   function applyThemeToDocument(colors: ThemeColors) {
     for (const group of THEME_GROUPS) {
@@ -334,7 +335,7 @@
     }
     const stripWindows = store.windows.filter((item) => item.kind === "strips");
     for (const [index, win] of stripWindows.entries()) {
-      const columns = Math.max(1, Math.floor((window.innerWidth - left * 2 + gap) / (win.w + gap)));
+      const columns = Math.max(1, Math.floor((window.innerWidth / uiScale - left * 2 + gap) / (win.w + gap)));
       win.x = left + (index % columns) * (win.w + gap);
       win.y = top + Math.floor(index / columns) * (win.h + gap);
     }
@@ -392,9 +393,9 @@
   function positionStations() {
     const stations = store.windows.find((win) => win.kind === "stations");
     if (!stations) return;
-    stations.w = Math.min(280, Math.max(220, window.innerWidth - 16));
-    stations.h = Math.min(Math.round(window.innerHeight * 0.4) + 32, Math.max(160, window.innerHeight - 16));
-    stations.x = Math.max(8, window.innerWidth - stations.w - 8);
+    stations.w = Math.min(280, Math.max(220, window.innerWidth / uiScale - 16));
+    stations.h = Math.min(Math.round((window.innerHeight / uiScale) * 0.4) + 32, Math.max(160, window.innerHeight / uiScale - 16));
+    stations.x = Math.max(8, window.innerWidth / uiScale - stations.w - 8);
     stations.y = 8;
     store.persist();
   }
@@ -415,8 +416,8 @@
     const timer = store.windows.find((win) => win.kind === "timer");
     if (!timer) return;
     // Right-hand edge of the screen, vertically centred.
-    timer.x = Math.max(8, window.innerWidth - timer.w - 8);
-    timer.y = Math.max(8, Math.round((window.innerHeight - timer.h) / 2));
+    timer.x = Math.max(8, window.innerWidth / uiScale - timer.w - 8);
+    timer.y = Math.max(8, Math.round((window.innerHeight / uiScale - timer.h) / 2));
     store.persist();
   }
 
@@ -462,7 +463,7 @@
 
 <div class="stage" bind:this={host}></div>
 
-<div class="overlay">
+<div class="overlay" style:zoom={uiScale} style:--ui-scale={uiScale}>
   <span class="version">v{APP_VERSION}</span>
   <div class="toolbar">
     <b class="brand">24Control</b>
@@ -618,8 +619,8 @@
             <input
               id="island-outline-width"
               type="range"
-              min="0.5"
-              max="2"
+              min="0.1"
+              max="1"
               step="0.1"
               value={islandOutlineWidth}
               oninput={(event) => {
@@ -662,20 +663,21 @@
                 saveSettings();
               }}
             />
-            <label for="strip-size">
-              <span>Strip size</span>
-              <output>{Math.round(stripSize * 100)}%</output>
+            <label for="ui-scale">
+              <span>UI scale</span>
+              <output>{Math.round(uiScaleDraft * 100)}%</output>
             </label>
             <input
-              id="strip-size"
+              id="ui-scale"
               type="range"
               min="0.7"
               max="1.6"
               step="0.05"
-              value={stripSize}
-              oninput={(event) => {
-                stripSize = Number(event.currentTarget.value);
-                store.stripScale = stripSize;
+              value={uiScaleDraft}
+              oninput={(event) => (uiScaleDraft = Number(event.currentTarget.value))}
+              onchange={(event) => {
+                uiScale = uiScaleDraft = Number(event.currentTarget.value);
+                store.uiScale = uiScale;
                 saveSettings();
               }}
             />
@@ -793,7 +795,7 @@
     gap: 10px;
     min-width: 0;
     /* stay clear of the online-stations panel on the right */
-    max-width: calc(100vw - 760px);
+    max-width: calc(100vw / var(--ui-scale, 1) - 760px);
     overflow: hidden;
     padding-left: 8px;
     border-left: 1px solid var(--ui-border);
@@ -892,7 +894,7 @@
     bottom: 8px;
     display: grid;
     gap: 4px;
-    width: min(360px, calc(100vw - 16px));
+    width: min(360px, calc(100vw / var(--ui-scale, 1) - 16px));
     pointer-events: none;
     z-index: 99999;
   }
@@ -949,7 +951,7 @@
   .setup-card {
     display: grid;
     gap: 8px;
-    width: min(360px, calc(100vw - 64px));
+    width: min(360px, calc(100vw / var(--ui-scale, 1) - 64px));
     padding: 20px;
     background: var(--interface-primary);
     border: 1px solid var(--ui-border);
@@ -1018,7 +1020,7 @@
     right: 8px;
     display: grid;
     gap: 6px;
-    width: min(390px, calc(100vw - 16px));
+    width: min(390px, calc(100vw / var(--ui-scale, 1) - 16px));
     pointer-events: none;
     z-index: 100000;
   }

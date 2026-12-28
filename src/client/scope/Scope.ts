@@ -256,15 +256,21 @@ export class Scope {
     this.mapOutlineSvg.style.zIndex = "1";
     this.mapOutlineTransform = document.createElementNS(SVG_NS, "g");
     for (const child of Array.from(sourceRoot.children)) {
+      const tag = child.localName.toLowerCase();
+      if (tag === "defs" || tag === "style") continue;
       const clonedChild = child.cloneNode(true);
       if (!(clonedChild instanceof SVGElement)) continue;
-      for (const path of clonedChild.querySelectorAll("path")) {
-        path.removeAttribute("style");
-        path.setAttribute("fill", "none");
-        path.setAttribute("stroke", `#${COLOR.fix.toString(16).padStart(6, "0")}`);
-        path.setAttribute("stroke-width", "1");
-        path.setAttribute("stroke-linejoin", "round");
-        path.setAttribute("vector-effect", "non-scaling-stroke");
+      const shapes = clonedChild.matches("path, polygon")
+        ? [clonedChild]
+        : Array.from(clonedChild.querySelectorAll("path, polygon"));
+      for (const shape of shapes) {
+        shape.removeAttribute("class");
+        shape.removeAttribute("style");
+        shape.setAttribute("fill", "none");
+        shape.setAttribute("stroke", `#${COLOR.fix.toString(16).padStart(6, "0")}`);
+        shape.setAttribute("stroke-width", "1");
+        shape.setAttribute("stroke-linejoin", "round");
+        shape.setAttribute("vector-effect", "non-scaling-stroke");
       }
       this.mapOutlineTransform.appendChild(clonedChild);
     }
@@ -337,7 +343,7 @@ export class Scope {
     const mapSvg = await mapResponse.text();
     refreshScopeColors();
     const mapTextureUrl = URL.createObjectURL(
-      new Blob([mapSvg.replace(/fill:#1c1c1c/gi, "fill:#ffffff")], { type: "image/svg+xml" }),
+      new Blob([mapSvg.replace(/fill\s*:\s*#1c1c1c/gi, "fill:#ffffff")], { type: "image/svg+xml" }),
     );
     const mapImage = new Image();
     mapImage.src = mapTextureUrl;
@@ -522,8 +528,8 @@ export class Scope {
   setIslandOutlineWidth(width: number) {
     const safeWidth = Number.isFinite(width) ? width : 1;
     const strokeWidth = Math.min(1, Math.max(0.1, safeWidth));
-    for (const path of this.mapOutlineTransform.querySelectorAll("path")) {
-      path.setAttribute("stroke-width", String(strokeWidth));
+    for (const shape of this.mapOutlineTransform.querySelectorAll("path, polygon")) {
+      shape.setAttribute("stroke-width", String(strokeWidth));
     }
   }
 
@@ -531,8 +537,8 @@ export class Scope {
     refreshScopeColors();
     this.app.renderer.background.color = COLOR.bg;
     this.mapSprite.tint = COLOR.islandFill;
-    for (const path of this.mapOutlineTransform.querySelectorAll("path")) {
-      path.setAttribute("stroke", `#${COLOR.fix.toString(16).padStart(6, "0")}`);
+    for (const shape of this.mapOutlineTransform.querySelectorAll("path, polygon")) {
+      shape.setAttribute("stroke", `#${COLOR.fix.toString(16).padStart(6, "0")}`);
     }
     for (const item of this.fixItems) {
       const tint = item.type === "apt" ? COLOR.runway : COLOR.fix;
