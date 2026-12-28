@@ -5,7 +5,7 @@ export const stripKey = (callsign: string, airport: string) => `${callsign}|${ai
 
 export interface WinState {
   id: string;
-  kind: "strips" | "info" | "timer" | "settings" | "runways";
+  kind: "strips" | "info" | "timer" | "settings" | "runways" | "stations";
   title: string;
   airport?: string;
   airports?: string[];
@@ -163,9 +163,25 @@ class Store {
     }
   }
 
+  windowId(kind: WinState["kind"], airport?: string, bay?: Bay, airports?: string[]) {
+    const merged = kind === "strips" && airports !== undefined;
+    return `${kind}:${airport ?? ""}:${bay ?? ""}${merged ? ":merged" : ""}`;
+  }
+
+  toggleWindow(kind: WinState["kind"], airport?: string, bay?: Bay, airports?: string[]): boolean {
+    const id = this.windowId(kind, airport, bay, airports);
+    const existing = this.windows.find((w) => w.id === id);
+    if (existing && !existing.minimized) {
+      this.closeWindow(id);
+      return false;
+    }
+    this.openWindow(kind, airport, bay, airports);
+    return true;
+  }
+
   openWindow(kind: WinState["kind"], airport?: string, bay?: Bay, airports?: string[]) {
     const merged = kind === "strips" && airports !== undefined;
-    const id = `${kind}:${airport ?? ""}:${bay ?? ""}${merged ? ":merged" : ""}`;
+    const id = this.windowId(kind, airport, bay, airports);
     const existing = this.windows.find((w) => w.id === id);
     if (existing) {
       existing.minimized = false;
@@ -180,6 +196,8 @@ class Store {
         ? "Timer"
         : kind === "settings"
           ? "Settings"
+          : kind === "stations"
+            ? "Online stations"
           : kind === "runways"
             ? airports && airports.length > 1
               ? "Runways"
@@ -196,8 +214,8 @@ class Store {
       bay,
       x: 20 + (n % 8) * 28,
       y: 70 + (n % 8) * 28,
-      w: kind === "strips" ? 892 : kind === "settings" ? 420 : kind === "runways" ? 220 : 320,
-      h: kind === "info" ? 360 : kind === "timer" ? 124 : kind === "settings" ? 640 : kind === "runways" ? 220 : 300,
+      w: kind === "strips" ? 892 : kind === "settings" ? 420 : kind === "runways" ? 156 : kind === "stations" ? 280 : 320,
+      h: kind === "info" ? 360 : kind === "timer" ? 124 : kind === "settings" ? 640 : kind === "runways" ? 180 : kind === "stations" ? 280 : 300,
       minimized: false,
       z: ++this.zTop,
     });

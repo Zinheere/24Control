@@ -62,11 +62,11 @@
 
 <style>
   .runways {
-    padding: 6px 8px;
+    padding: 4px 6px 6px;
     font-size: 12px;
   }
   h4 {
-    margin: 8px 0 3px;
+    margin: 6px 0 2px;
     font-size: 11px;
     letter-spacing: 0.06em;
     color: var(--text-secondary);
@@ -80,13 +80,13 @@
     text-align: center;
   }
   th {
-    padding: 2px 4px;
+    padding: 2px 6px;
     color: var(--text-secondary);
     font-size: 11px;
     font-weight: normal;
   }
   td {
-    padding: 3px 4px;
+    padding: 2px 6px;
   }
   .rwy {
     font-variant-numeric: tabular-nums;

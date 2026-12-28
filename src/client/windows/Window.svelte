@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { store, type WinState } from "../store.svelte.ts";
 
-  let { win, children }: { win: WinState; children: Snippet } = $props();
+  let { win, title, children }: { win: WinState; title?: string; children: Snippet } = $props();
 
   const MIN_W = 220;
   const MIN_H = 120;
@@ -52,7 +52,7 @@
   }
 
   function toggleMin(event: MouseEvent) {
-    if (win.kind === "strips" && !win.minimized) {
+    if ((win.kind === "strips" || win.kind === "runways") && !win.minimized) {
       const width = (event.currentTarget as HTMLElement).closest<HTMLElement>(".win")?.getBoundingClientRect().width;
       if (width && Number.isFinite(width)) win.w = Math.max(1, width / store.uiScale - 2);
     }
@@ -66,16 +66,16 @@
   class:min={win.minimized}
   style:left="{win.x}px"
   style:top="{win.y}px"
-  style:width={win.kind === "strips" && !win.minimized ? "max-content" : `${win.w}px`}
-  style:height={win.minimized ? "auto" : win.kind === "strips" ? "max-content" : `${win.h}px`}
+  style:width={(win.kind === "strips" || win.kind === "runways") && !win.minimized ? "max-content" : `${win.w}px`}
+  style:height={win.minimized ? "auto" : win.kind === "strips" || win.kind === "runways" ? "max-content" : `${win.h}px`}
   style:z-index={win.z}
   onpointerdown={focus}
   role="dialog"
-  aria-label={win.title}
+  aria-label={title ?? win.title}
   tabindex="-1"
 >
   <div class="title" onpointerdown={startDrag} role="presentation">
-    <span class="name">{win.title}</span>
+    <span class="name">{title ?? win.title}</span>
     <button onclick={toggleMin} title="Minimize">{win.minimized ? "▢" : "–"}</button>
     <button onclick={() => store.closeWindow(win.id)} title="Close">×</button>
   </div>
@@ -84,11 +84,12 @@
       class="body"
       class:minimized={win.minimized}
       class:fit={win.kind === "strips"}
+      class:fit-scroll={win.kind === "runways"}
       aria-hidden={win.minimized}
       inert={win.minimized}
     >{@render children()}</div>
   {/if}
-  {#if !win.minimized && win.kind !== "timer" && win.kind !== "strips"}
+  {#if !win.minimized && win.kind !== "timer" && win.kind !== "strips" && win.kind !== "stations" && win.kind !== "runways"}
     <div class="grip" onpointerdown={startResize} role="presentation"></div>
   {/if}
 </div>
@@ -119,6 +120,7 @@
     flex: 1;
     font-weight: 600;
     font-size: 12px;
+    white-space: nowrap;
   }
   .title button {
     width: 20px;
@@ -134,6 +136,11 @@
   .body.fit {
     flex: 0 0 auto;
     overflow: visible;
+  }
+  .body.fit-scroll {
+    flex: 0 0 auto;
+    max-height: 70vh;
+    overflow: auto;
   }
   .body.minimized {
     display: none;

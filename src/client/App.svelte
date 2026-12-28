@@ -18,14 +18,14 @@
     islandOutlineWidth: 1,
     vectorDurationSeconds: 30,
     historyDurationSeconds: 30,
-    uiScale: 1,
+    stripSize: 1,
   };
   const SETTING_RANGES: Record<keyof typeof SETTING_DEFAULTS, [number, number]> = {
     scopeTextSize: [8, 24],
-    islandOutlineWidth: [0.1, 1],
+    islandOutlineWidth: [0.5, 2],
     vectorDurationSeconds: [10, 60],
     historyDurationSeconds: [10, 60],
-    uiScale: [0.7, 1.6],
+    stripSize: [0.7, 1.6],
   };
   const TOGGLE_DEFAULTS = { trafficAlerts: true, separationCircles: false, autoFillRunway: true };
   const THEME_DEFAULTS = {
@@ -148,7 +148,7 @@
           islandOutlineWidth,
           vectorDurationSeconds,
           historyDurationSeconds,
-          uiScale,
+          stripSize,
 
           trafficAlerts,
           separationCircles,
@@ -173,16 +173,14 @@
   let islandOutlineWidth = $state(savedSettings.islandOutlineWidth);
   let vectorDurationSeconds = $state(savedSettings.vectorDurationSeconds);
   let historyDurationSeconds = $state(savedSettings.historyDurationSeconds);
-  let uiScale = $state(savedSettings.uiScale);
-  let uiScaleDraft = $state(savedSettings.uiScale);
+  let stripSize = $state(savedSettings.stripSize);
   let trafficAlerts = $state(savedSettings.trafficAlerts);
   let separationCircles = $state(savedSettings.separationCircles);
   let autoFillRunway = $state(savedSettings.autoFillRunway);
   let themeColors = $state({ ...savedSettings.themeColors });
 
-  store.uiScale = savedSettings.uiScale;
+  store.stripScale = savedSettings.stripSize;
   let activeScope: Scope | undefined;
-  let onlineStationsElement: HTMLElement;
   function applyThemeToDocument(colors: ThemeColors) {
     for (const group of THEME_GROUPS) {
       for (const { key } of group.fields) document.documentElement.style.setProperty(key, colors[key]);
@@ -307,7 +305,7 @@
     if (!selectedStation) return;
     const airports = airportsForStation(selectedStation.station.position);
     const mergedAirports = selectedStation.station.position === "CTR" ? airports : undefined;
-    store.openWindow("strips", icao, bay, mergedAirports);
+    store.toggleWindow("strips", icao, bay, mergedAirports);
   }
 
   function stationRow(station: Position) {
@@ -336,7 +334,7 @@
     }
     const stripWindows = store.windows.filter((item) => item.kind === "strips");
     for (const [index, win] of stripWindows.entries()) {
-      const columns = Math.max(1, Math.floor((window.innerWidth / uiScale - left * 2 + gap) / (win.w + gap)));
+      const columns = Math.max(1, Math.floor((window.innerWidth - left * 2 + gap) / (win.w + gap)));
       win.x = left + (index % columns) * (win.w + gap);
       win.y = top + Math.floor(index / columns) * (win.h + gap);
     }
@@ -347,6 +345,7 @@
   function startAtStation() {
     if (selectStation(stationSel)) {
       setupOpen = false;
+      openStations();
       openTimer();
     }
   }
@@ -355,6 +354,7 @@
     stationSel = "";
     store.clearWindows();
     setupOpen = false;
+    openStations();
     openTimer();
   }
 
@@ -362,35 +362,68 @@
     stationSel = "";
     store.selected = null;
     store.clearWindows();
+    openStations();
     setupOpen = true;
   }
 
   function openSettings() {
-    store.openWindow("settings");
+    store.toggleWindow("settings");
   }
 
   /** Runway config for the chosen airport, plus its top-down airports when on a CTR station. */
   function openRunways() {
     if (!icao) return;
     const airports = selectedStation ? airportsForStation(selectedStation.station.position) : [];
-    store.openWindow("runways", icao, undefined, [...new Set([icao, ...airports])]);
+    store.toggleWindow("runways", icao, undefined, [...new Set([icao, ...airports])]);
+  }
+
+  function openStations() {
+    const alreadyOpen = store.windows.some((win) => win.kind === "stations");
+    store.openWindow("stations");
+    if (alreadyOpen) return;
+    positionStations();
+  }
+
+  function toggleStations() {
+    const alreadyOpen = store.windows.some((win) => win.kind === "stations");
+    if (store.toggleWindow("stations") && !alreadyOpen) positionStations();
+  }
+
+  function positionStations() {
+    const stations = store.windows.find((win) => win.kind === "stations");
+    if (!stations) return;
+    stations.w = Math.min(280, Math.max(220, window.innerWidth - 16));
+    stations.h = Math.min(Math.round(window.innerHeight * 0.4) + 32, Math.max(160, window.innerHeight - 16));
+    stations.x = Math.max(8, window.innerWidth - stations.w - 8);
+    stations.y = 8;
+    store.persist();
   }
 
   function openTimer() {
     const alreadyOpen = store.windows.some((win) => win.kind === "timer");
     store.openWindow("timer");
     if (alreadyOpen) return;
+    positionTimer();
+  }
+
+  function toggleTimer() {
+    const alreadyOpen = store.windows.some((win) => win.kind === "timer");
+    if (store.toggleWindow("timer") && !alreadyOpen) positionTimer();
+  }
+
+  function positionTimer() {
     const timer = store.windows.find((win) => win.kind === "timer");
     if (!timer) return;
     // Right-hand edge of the screen, vertically centred.
-    timer.x = Math.max(8, window.innerWidth / uiScale - timer.w - 8);
-    timer.y = Math.max(8, Math.round((window.innerHeight / uiScale - timer.h) / 2));
+    timer.x = Math.max(8, window.innerWidth - timer.w - 8);
+    timer.y = Math.max(8, Math.round((window.innerHeight - timer.h) / 2));
     store.persist();
   }
 
   onMount(() => {
     let scope: Scope | undefined;
     let dead = false;
+    openStations();
     void checkForUpdate();
     const updateTimer = window.setInterval(() => void checkForUpdate(), 60_000);
 
@@ -429,7 +462,7 @@
 
 <div class="stage" bind:this={host}></div>
 
-<div class="overlay" style:zoom={uiScale} style:--ui-scale={uiScale}>
+<div class="overlay">
   <span class="version">v{APP_VERSION}</span>
   <div class="toolbar">
     <b class="brand">24Control</b>
@@ -439,8 +472,9 @@
       {/each}
     {/if}
     <button disabled={!icao} onclick={openRunways}>Runways</button>
-    <button onclick={() => store.openWindow("info")}>Info</button>
-    <button onclick={openTimer}>Timer</button>
+    <button onclick={() => store.toggleWindow("info")}>Info</button>
+    <button onclick={toggleStations}>Stations</button>
+    <button onclick={toggleTimer}>Timer</button>
     <button onclick={disconnectToSetup}>Disconnect</button>
     <button onclick={openSettings}>Settings</button>
     <span class="count">{store.acft.length} ac</span>
@@ -528,35 +562,33 @@
     {:else if store.stale}
       <div class="banner warn">Aircraft data is stale.</div>
     {/if}
-    <section class="stations" aria-label="Online stations" bind:this={onlineStationsElement}>
-      <b>Online stations ({onlineStations.length})</b>
-      <div class="stations-scroll">
-        <table>
-          <thead>
-            <tr><th>Position</th><th>Freq</th><th>Username</th></tr>
-          </thead>
-          <tbody>
-            {#each onlineStations as row (row.key)}
-              <tr class:chosen={stationSel === row.key}>
-                <td>{row.station.airport}_{row.station.position}</td>
-                <td>{row.frequency}</td>
-                <td>{row.station.holder}</td>
-              </tr>
-            {:else}
-              <tr><td class="empty" colspan="3">No online stations</td></tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    </section>
   </div>
 
   {#each store.windows as w (w.id)}
-    <Window win={w}>
+    <Window win={w} title={w.kind === "stations" ? `Online stations (${onlineStations.length})` : undefined}>
       {#if w.kind === "strips"}
         <StripBay win={w} autoFillRunway={autoFillRunway} />
       {:else if w.kind === "info"}
         <InfoPanel />
+      {:else if w.kind === "stations"}
+        <div class="stations">
+          <table>
+            <thead>
+              <tr><th>Position</th><th>Freq</th><th>Username</th></tr>
+            </thead>
+            <tbody>
+              {#each onlineStations as row (row.key)}
+                <tr class:chosen={stationSel === row.key}>
+                  <td>{row.station.airport}_{row.station.position}</td>
+                  <td>{row.frequency}</td>
+                  <td>{row.station.holder}</td>
+                </tr>
+              {:else}
+                <tr><td class="empty" colspan="3">No online stations</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       {:else if w.kind === "runways"}
         <RunwayPanel win={w} />
       {:else if w.kind === "settings"}
@@ -586,8 +618,8 @@
             <input
               id="island-outline-width"
               type="range"
-              min="0.1"
-              max="1"
+              min="0.5"
+              max="2"
               step="0.1"
               value={islandOutlineWidth}
               oninput={(event) => {
@@ -630,21 +662,20 @@
                 saveSettings();
               }}
             />
-            <label for="ui-scale">
-              <span>UI scale</span>
-              <output>{Math.round(uiScaleDraft * 100)}%</output>
+            <label for="strip-size">
+              <span>Strip size</span>
+              <output>{Math.round(stripSize * 100)}%</output>
             </label>
             <input
-              id="ui-scale"
+              id="strip-size"
               type="range"
               min="0.7"
               max="1.6"
               step="0.05"
-              value={uiScaleDraft}
-              oninput={(event) => (uiScaleDraft = Number(event.currentTarget.value))}
-              onchange={(event) => {
-                uiScale = uiScaleDraft = Number(event.currentTarget.value);
-                store.uiScale = uiScale;
+              value={stripSize}
+              oninput={(event) => {
+                stripSize = Number(event.currentTarget.value);
+                store.stripScale = stripSize;
                 saveSettings();
               }}
             />
@@ -762,7 +793,7 @@
     gap: 10px;
     min-width: 0;
     /* stay clear of the online-stations panel on the right */
-    max-width: calc(100vw / var(--ui-scale, 1) - 760px);
+    max-width: calc(100vw - 760px);
     overflow: hidden;
     padding-left: 8px;
     border-left: 1px solid var(--ui-border);
@@ -861,7 +892,7 @@
     bottom: 8px;
     display: grid;
     gap: 4px;
-    width: min(360px, calc(100vw / var(--ui-scale, 1) - 16px));
+    width: min(360px, calc(100vw - 16px));
     pointer-events: none;
     z-index: 99999;
   }
@@ -918,7 +949,7 @@
   .setup-card {
     display: grid;
     gap: 8px;
-    width: min(360px, calc(100vw / var(--ui-scale, 1) - 64px));
+    width: min(360px, calc(100vw - 64px));
     padding: 20px;
     background: var(--interface-primary);
     border: 1px solid var(--ui-border);
@@ -987,26 +1018,14 @@
     right: 8px;
     display: grid;
     gap: 6px;
-    width: min(390px, calc(100vw / var(--ui-scale, 1) - 16px));
+    width: min(390px, calc(100vw - 16px));
     pointer-events: none;
     z-index: 100000;
   }
   .stations {
     min-width: 0;
-    padding: 6px 8px;
-    background: var(--interface-primary);
-    border: 1px solid var(--ui-border);
-    border-radius: 4px;
+    padding: 0 8px 6px;
     font-size: 11px;
-    pointer-events: auto;
-  }
-  .stations > b {
-    display: block;
-    margin-bottom: 4px;
-  }
-  .stations-scroll {
-    max-height: calc(40vh / var(--ui-scale, 1));
-    overflow: auto;
   }
   .stations table {
     width: 100%;

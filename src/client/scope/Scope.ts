@@ -356,10 +356,15 @@ export class Scope {
       resolution: window.devicePixelRatio || 1,
       autoDensity: true,
     });
+    try {
+      await document.fonts?.load(`500 ${LABEL_STYLE.fontSize}px "JetBrains Mono Variable"`, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
+    } catch {
+      /* fall back to system monospace */
+    }
     BitmapFont.install({
       name: SCOPE_FONT,
       style: {
-        fontFamily: '"JetBrains Mono", Consolas, "Courier New", monospace',
+        fontFamily: '"JetBrains Mono Variable", "JetBrains Mono", Consolas, "Courier New", monospace',
         fontSize: LABEL_STYLE.fontSize,
         fontWeight: "500",
         fill: 0xffffff,
