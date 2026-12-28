@@ -58,6 +58,7 @@ const GROUND_DIAGRAMS: Record<string, GroundDiagram> = {
 /** Rasterise diagrams at up to this multiple of their natural size so they stay sharp when zoomed in. */
 const DIAGRAM_RASTER_SCALE = 4;
 const DIAGRAM_MAX_RASTER_PX = 8192;
+const MAP_MAX_RASTER_PX = 4096;
 
 let COLOR = {
   bg: 0x192229,
@@ -276,6 +277,11 @@ export class Scope {
     }
     this.mapOutlineSvg.appendChild(this.mapOutlineTransform);
     host.appendChild(this.mapOutlineSvg);
+    const resizeObserver = new ResizeObserver(() => {
+      if (host.clientWidth > 0 && host.clientHeight > 0) this.app.resize();
+    });
+    resizeObserver.observe(host);
+    this.cleanup.push(() => resizeObserver.disconnect());
 
     const halfLength = AIRCRAFT_LENGTH_STUDS / 2;
     const halfWingspan = AIRCRAFT_WINGSPAN_STUDS / 2;
@@ -342,18 +348,7 @@ export class Scope {
     if (!mapResponse.ok) throw new Error(`Failed to load scope map SVG: ${mapResponse.status}`);
     const mapSvg = await mapResponse.text();
     refreshScopeColors();
-    const mapTextureUrl = URL.createObjectURL(
-      new Blob([mapSvg.replace(/fill\s*:\s*#1c1c1c/gi, "fill:#ffffff")], { type: "image/svg+xml" }),
-    );
-    const mapImage = new Image();
-    mapImage.src = mapTextureUrl;
-    let mapTexture: Texture;
-    try {
-      await mapImage.decode();
-      mapTexture = Texture.from(mapImage);
-    } finally {
-      URL.revokeObjectURL(mapTextureUrl);
-    }
+    const mapTexture = await Scope.rasterizeMapFill(mapSvg);
     const app = new Application();
     await app.init({
       resizeTo: host,
@@ -386,6 +381,58 @@ export class Scope {
     app.ticker.add(() => scope.frame());
     bus.focus = (cs) => scope.focus(cs);
     return scope;
+  }
+
+  private static async rasterizeMapFill(mapSvg: string): Promise<Texture> {
+    const doc = new DOMParser().parseFromString(mapSvg, "image/svg+xml");
+    const parseError = doc.querySelector("parsererror");
+    if (parseError) throw new Error(`Failed to parse scope map SVG: ${parseError.textContent ?? "invalid SVG"}`);
+    const root = doc.documentElement;
+    const viewBox = root.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+    if (
+      root.localName !== "svg"
+      || !viewBox
+      || viewBox.length !== 4
+      || !viewBox.every(Number.isFinite)
+      || viewBox[2] <= 0
+      || viewBox[3] <= 0
+    ) {
+      throw new Error("Scope map SVG has an invalid viewBox");
+    }
+
+    const scale = MAP_MAX_RASTER_PX / Math.max(viewBox[2], viewBox[3]);
+    const width = Math.max(1, Math.round(viewBox[2] * scale));
+    const height = Math.max(1, Math.round(viewBox[3] * scale));
+    root.setAttribute("width", String(width));
+    root.setAttribute("height", String(height));
+    for (const node of Array.from(root.querySelectorAll("defs, style"))) node.remove();
+    for (const shape of Array.from(root.querySelectorAll("path, polygon"))) {
+      shape.removeAttribute("class");
+      shape.removeAttribute("style");
+      shape.setAttribute("fill", "#ffffff");
+    }
+
+    const serialized = new XMLSerializer().serializeToString(root);
+    const blobUrl = URL.createObjectURL(new Blob([serialized], { type: "image/svg+xml" }));
+    const image = new Image();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("Scope map image failed to load"));
+        image.src = blobUrl;
+      });
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Scope map canvas is unavailable");
+    context.clearRect(0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
+    return Texture.from(canvas);
   }
 
   destroy() {
