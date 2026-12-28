@@ -66,7 +66,7 @@ class Store {
   zTop = $state(1);
 
   /** Strip bay size multiplier (1 = default). Set from the settings panel. */
-  stripScale = $state(1);
+  uiScale = $state(1);
   /** Conflicts between airborne aircraft, recomputed by the scope on every tick. */
   trafficAlerts = $state.raw<TrafficAlert[]>([]);
   /** Which runway ends are in use for departures / arrivals, keyed `AIRPORT|RWY`. Saved on this device. */

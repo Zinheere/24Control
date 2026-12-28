@@ -15,11 +15,11 @@
     if ((e.target as HTMLElement).closest("button")) return;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    const sx = e.clientX - win.x;
-    const sy = e.clientY - win.y;
+    const sx = e.clientX / store.uiScale - win.x;
+    const sy = e.clientY / store.uiScale - win.y;
     const move = (ev: PointerEvent) => {
-      win.x = Math.min(window.innerWidth - 60, Math.max(-win.w + 60, ev.clientX - sx));
-      win.y = Math.min(window.innerHeight - 30, Math.max(0, ev.clientY - sy));
+      win.x = Math.min(window.innerWidth / store.uiScale - 60, Math.max(-win.w + 60, ev.clientX / store.uiScale - sx));
+      win.y = Math.min(window.innerHeight / store.uiScale - 30, Math.max(0, ev.clientY / store.uiScale - sy));
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
@@ -39,8 +39,8 @@
     const w0 = win.w;
     const h0 = win.h;
     const move = (ev: PointerEvent) => {
-      win.w = Math.max(MIN_W, w0 + ev.clientX - sx);
-      win.h = Math.max(MIN_H, h0 + ev.clientY - sy);
+      win.w = Math.max(MIN_W, w0 + (ev.clientX - sx) / store.uiScale);
+      win.h = Math.max(MIN_H, h0 + (ev.clientY - sy) / store.uiScale);
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
@@ -54,7 +54,7 @@
   function toggleMin(event: MouseEvent) {
     if (win.kind === "strips" && !win.minimized) {
       const width = (event.currentTarget as HTMLElement).closest<HTMLElement>(".win")?.getBoundingClientRect().width;
-      if (width && Number.isFinite(width)) win.w = Math.max(1, width - 2);
+      if (width && Number.isFinite(width)) win.w = Math.max(1, width / store.uiScale - 2);
     }
     win.minimized = !win.minimized;
     store.persist();

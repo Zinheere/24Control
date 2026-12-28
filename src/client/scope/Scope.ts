@@ -516,7 +516,7 @@ export class Scope {
 
   setIslandOutlineWidth(width: number) {
     const safeWidth = Number.isFinite(width) ? width : 1;
-    const strokeWidth = Math.min(2, Math.max(0.5, safeWidth));
+    const strokeWidth = Math.min(1, Math.max(0.1, safeWidth));
     for (const path of this.mapOutlineTransform.querySelectorAll("path")) {
       path.setAttribute("stroke-width", String(strokeWidth));
     }

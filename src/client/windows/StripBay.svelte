@@ -47,9 +47,6 @@
   };
   const columns = $derived(COLUMNS.filter((column) => !win.bay || !HIDDEN_COLUMNS[win.bay].includes(column.key)));
   const baseTableWidth = $derived(columns.reduce((sum, column) => sum + column.width, 0));
-  /** Strip size multiplier from the settings panel; scales fonts, padding and column widths together. */
-  const scale = $derived(store.stripScale);
-  const tableWidth = $derived(Math.round(baseTableWidth * scale));
 
   const PLAN_KEYS: string[] = ["callsign", "aircraft", "departing", "arriving", "flightlevel", "route"];
   const STRIP_FIELD_KEYS: string[] = ["runway", "sidStar", "clearedFl", "assr"];
@@ -395,8 +392,8 @@
     e.preventDefault();
     select(r.p.realcallsign);
     menu = {
-      x: Math.max(0, Math.min(e.clientX, window.innerWidth - MENU_WIDTH)),
-      y: Math.max(0, Math.min(e.clientY, window.innerHeight - MENU_HEIGHT)),
+      x: Math.max(0, Math.min(e.clientX / store.uiScale, window.innerWidth / store.uiScale - MENU_WIDTH)),
+      y: Math.max(0, Math.min(e.clientY / store.uiScale, window.innerHeight / store.uiScale - MENU_HEIGHT)),
       cs: r.p.realcallsign,
       name: shownValue(r.p, r.st, "callsign"),
       confirming: false,
@@ -427,11 +424,11 @@
   }
 </script>
 
-<div class="bay" style:--s={scale}>
-  <table style:width="{tableWidth}px">
+<div class="bay">
+  <table style:width="{baseTableWidth}px">
     <colgroup>
       {#each columns as column (column.key)}
-        <col style:width="{Math.round(column.width * scale)}px" />
+        <col style:width="{column.width}px" />
       {/each}
     </colgroup>
     <thead>
@@ -581,17 +578,17 @@
 <style>
   .bay {
     min-width: 0;
-    max-width: calc(100vw - 16px);
+    max-width: calc(100vw / var(--ui-scale, 1) - 16px);
     overflow-x: auto;
   }
   table {
     border-collapse: collapse;
     table-layout: fixed;
-    font-size: calc(11px * var(--s, 1));
+    font-size: 11px;
   }
   th,
   td {
-    padding: calc(3px * var(--s, 1)) calc(2px * var(--s, 1));
+    padding: 3px 2px;
     border-bottom: 1px solid var(--ui-border);
     text-align: left;
     overflow: hidden;
@@ -609,20 +606,20 @@
     text-align: center;
   }
   td[data-field="arriving"] {
-    padding-right: calc(4px * var(--s, 1));
+    padding-right: 4px;
   }
   td.editing-route {
     overflow: visible;
     white-space: normal;
   }
   td.tight input {
-    padding: calc(2px * var(--s, 1)) 0;
+    padding: 2px 0;
     text-align: center;
   }
   th {
     background: var(--interface-primary);
     color: var(--text-secondary);
-    font-size: calc(10px * var(--s, 1));
+    font-size: 10px;
     font-weight: normal;
   }
   tbody tr {
@@ -652,7 +649,7 @@
     box-shadow: inset 0 -2px 0 var(--strip-color);
   }
   .callsign {
-    padding-left: calc(8px * var(--s, 1));
+    padding-left: 8px;
     cursor: pointer;
   }
   .callsign-action {
@@ -676,23 +673,23 @@
     width: 100%;
     box-sizing: border-box;
     min-width: 0;
-    padding: calc(2px * var(--s, 1));
-    font-size: calc(10px * var(--s, 1));
+    padding: 2px;
+    font-size: 10px;
     user-select: text;
   }
   select {
     width: 100%;
     box-sizing: border-box;
     min-width: 0;
-    padding: calc(1px * var(--s, 1));
-    font-size: calc(10px * var(--s, 1));
+    padding: 1px;
+    font-size: 10px;
   }
   .cleared {
     text-align: center;
   }
   .cleared input[type="checkbox"] {
-    width: calc(13px * var(--s, 1));
-    height: calc(13px * var(--s, 1));
+    width: 13px;
+    height: 13px;
     margin: 0;
     padding: 0;
     vertical-align: middle;
@@ -706,10 +703,10 @@
     flex: 1;
     box-sizing: border-box;
     min-width: 0;
-    max-height: calc(160px * var(--s, 1));
-    padding: calc(2px * var(--s, 1));
+    max-height: 160px;
+    padding: 2px;
     font: inherit;
-    font-size: calc(10px * var(--s, 1));
+    font-size: 10px;
     overflow-y: auto;
     resize: none;
     user-select: text;
