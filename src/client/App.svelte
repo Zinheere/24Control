@@ -533,18 +533,17 @@
       <div class="stations-scroll">
         <table>
           <thead>
-            <tr><th>Airport</th><th>Code</th><th>Freq</th><th>Username</th></tr>
+            <tr><th>Position</th><th>Freq</th><th>Username</th></tr>
           </thead>
           <tbody>
             {#each onlineStations as row (row.key)}
               <tr class:chosen={stationSel === row.key}>
-                <td>{row.station.airport}</td>
-                <td>{row.station.position}</td>
+                <td>{row.station.airport}_{row.station.position}</td>
                 <td>{row.frequency}</td>
                 <td>{row.station.holder}</td>
               </tr>
             {:else}
-              <tr><td class="empty" colspan="4">No online stations</td></tr>
+              <tr><td class="empty" colspan="3">No online stations</td></tr>
             {/each}
           </tbody>
         </table>
